@@ -230,6 +230,10 @@ internal fun NovelDetailContent(
                     }
                 }
 
+                item(contentType = "credit") {
+                    MangaBakaCredit(work.data.mangabakaId)
+                }
+
                 item(contentType = "toc-header") {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 6.dp),

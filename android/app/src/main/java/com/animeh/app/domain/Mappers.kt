@@ -41,6 +41,7 @@ fun WorkDto.toDomain(): Work = Work(
     isFavorite = isFavorite,
     inWatchlist = inWatchlist,
     following = following,
+    mangabakaId = mangabakaId,
 )
 
 fun EpisodeDto.toDomain(): Episode = Episode(

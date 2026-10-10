@@ -1,5 +1,8 @@
 package com.animeh.app.ui.screens.admin
 
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.aspectRatio
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -322,8 +325,21 @@ fun AdminWorkEditScreen(
     val saved by viewModel.saved.collectAsStateWithLifecycle()
     val artwork by viewModel.artwork.collectAsStateWithLifecycle()
     val fetching by viewModel.fetching.collectAsStateWithLifecycle()
+    val fill by viewModel.fill.collectAsStateWithLifecycle()
 
     LaunchedEffect(saved) { if (saved) onBack() }
+
+    if (fill.open) {
+        FillFromSourceDialog(
+            state = fill,
+            kind = form.kind ?: KIND_ANIME,
+            onDismiss = viewModel::closeFill,
+            onSource = viewModel::setFillSource,
+            onQuery = viewModel::setFillQuery,
+            onSearch = viewModel::fillSearch,
+            onApply = viewModel::applyFill,
+        )
+    }
 
     val snackbar = remember { SnackbarHostState() }
 
@@ -338,7 +354,14 @@ fun AdminWorkEditScreen(
     val artworkNone = stringResource(R.string.admin_tmdb_none)
 
     AdminScaffold(
-        title = if (viewModel.isNew) stringResource(R.string.admin_new_anime) else "Anime düzenle",
+        title = when {
+            viewModel.isNew && form.kind == KIND_NOVEL -> "Yeni roman"
+            viewModel.isNew && form.kind == KIND_MANGA -> "Yeni manga"
+            viewModel.isNew -> stringResource(R.string.admin_new_anime)
+            form.kind == KIND_NOVEL -> "Roman düzenle"
+            form.kind == KIND_MANGA -> "Manga düzenle"
+            else -> "Anime düzenle"
+        },
         onBack = onBack,
         snackbarHost = snackbar,
     ) { padding ->
@@ -349,6 +372,27 @@ fun AdminWorkEditScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Title, description, cover, author, genres and the rest from
+            // MangaBaka or MyAnimeList — for a work typed in by hand, or one
+            // the bridge brought over with half its details missing.
+            OutlinedButton(onClick = viewModel::openFill, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.CloudDownload, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if ((form.kind ?: KIND_ANIME) == KIND_ANIME) "Bilgileri doldur (MyAnimeList)"
+                    else "Bilgileri doldur (MangaBaka / MyAnimeList)"
+                )
+            }
+
+            if (!form.posterUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = form.posterUrl,
+                    contentDescription = "Kapak",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.width(110.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)),
+                )
+            }
+
             Field("Başlık", form.title.orEmpty()) { value -> viewModel.update { it.copy(title = value) } }
             Field("İngilizce başlık", form.titleEnglish.orEmpty()) { value -> viewModel.update { it.copy(titleEnglish = value) } }
             Field("Açıklama", form.synopsis.orEmpty(), lines = 5) { value -> viewModel.update { it.copy(synopsis = value) } }

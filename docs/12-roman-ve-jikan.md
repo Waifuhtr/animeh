@@ -105,10 +105,38 @@ olursa **Yönetim → MyAnimeList (Jikan) → ⚙** ekranından adresi değişti
 `GET /admin/jikan/search?q=&kind=&page=`, `POST /admin/jikan/import`,
 `GET/POST /admin/jikan/settings` (ayarlar yalnızca yönetici).
 
-## 6. MangaDex neden yok
+## 6. MangaBaka
 
-MangaDex'in resmî API'si güvenilir, ama kullanım koşulları API'yi kullanan
-uygulamada **reklam ve ücretli hizmeti açıkça yasaklıyor** ve kuralı ihlal
-edenlerin erişimini kestiklerini yazıyor. Animeh reklam gösterdiği için
-bağlanmadı. Manga ve roman bilgileri yukarıdaki MyAnimeList entegrasyonundan
-geliyor.
+[MangaBaka](https://mangabaka.org), AniList, MyAnimeList, MangaUpdates,
+Kitsu gibi kaynakları seri başına tek kayıtta birleştiren açık bir manga ve
+roman veritabanı. Anahtar istemeyen bir API'si var (`https://api.mangabaka.org`,
+IP başına dakikada 180 istek); manga ve roman rafının bilgileri buradan
+doluyor.
+
+- **Gelen alanlar:** Türkçe başlık (varsa resmî olanı başlık olur, uluslararası
+  başlık İngilizce alana geçer), özgün başlık, diğer Türkçe adlar, açıklama
+  (işaretlerden temizlenmiş), kapak (350 px @2x), yazar ve çizer, türler,
+  durum, yıl, puan (0–10), bölüm sayısı, tür (Manga/Manhwa/Manhua/OEL/Novel),
+  yetişkin derecesi, MyAnimeList kimliği.
+- **Yetişkin içerik:** arama dört içerik derecesini (safe, suggestive,
+  erotica, pornographic) açıkça istiyor. MangaBaka bazı kayıtları anonim API'ye
+  hiç göstermiyor (`excluded_count`); onlar gelmez.
+- **Panelde iki yol:**
+  - **Yönetim → Bilgi içe aktar:** Manga ve Roman sekmelerinde varsayılan
+    kaynak MangaBaka; eser oluşturur ya da günceller.
+  - **Eser düzenleme → Bilgileri doldur:** var olan eseri başlığıyla arayıp
+    "Boşları doldur" ya da "Hepsini değiştir". Kaydedilene kadar hiçbir şey
+    yazılmaz.
+- **Kopya yok:** aynı seri MangaBaka kimliğiyle ya da daha önce MyAnimeList'ten
+  eklendiyse MyAnimeList kimliğiyle bulunur ve güncellenir.
+- **Lisans:** MangaBaka verisi CC BY-NC-SA 4.0. Aylık geliri 150 doları geçmeyen
+  küçük projeler için kaynak gösterilerek ücretsiz; üstü için "ne kadar
+  istersen" ticari lisans (önerilen: gelirin ~%2'si). MangaBaka'dan gelen
+  eserlerin sayfasında kaynak notu görünür.
+
+## 7. MangaDex ve comix.to neden yok
+
+- **MangaDex:** API kuralları reklam ya da ücretli hizmet içeren uygulamalarda
+  kullanımı — yalnızca bilgi çekmek için bile — yasaklıyor.
+- **comix.to:** herkese açık bir API'si yok, otomatik istekleri Cloudflare bot
+  korumasıyla engelliyor; veri almak korumayı aşmayı gerektirir.

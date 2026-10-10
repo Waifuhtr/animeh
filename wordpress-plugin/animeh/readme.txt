@@ -55,6 +55,12 @@ tanımlayabilirsin.
 
 == Changelog ==
 
+= 0.6.2 =
+* MangaBaka entegrasyonu: manga ve roman arama, içe aktarma, düzenleme formunu doldurma (Türkçe başlık, kapak, yazar/çizer, türler, durum, bölüm sayısı, yetişkin derecesi). Tüm içerik dereceleri isteniyor.
+* MyAnimeList için de form doldurma ucu (`/admin/jikan/entry`).
+* İçe aktarılan kapaklar, kapak kopyalama açıksa kovaya kopyalanıyor (Jikan içe aktarma dahil).
+* `works.mangabaka_id` sütunu; aynı seri MyAnimeList'ten eklenmişse kopya değil güncelleme.
+
 = 0.6.1 =
 * Jikan roman araması her kaydı iki kez döndürüyordu (uygulamayı çökertiyordu); tek istek ve tekrar ayıklama.
 * Jikan aramasında son sayfanın ötesi artık hata değil, boş liste.

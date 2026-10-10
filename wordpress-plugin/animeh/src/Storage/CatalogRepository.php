@@ -186,6 +186,27 @@ final class CatalogRepository {
 	}
 
 	/**
+	 * The work filled from one MangaBaka series.
+	 *
+	 * @param int $mangabaka_id MangaBaka series id.
+	 * @return array<string, mixed>|null
+	 */
+	public function work_by_mangabaka_id( int $mangabaka_id ): ?array {
+		global $wpdb;
+
+		if ( $mangabaka_id <= 0 ) {
+			return null;
+		}
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare( 'SELECT * FROM ' . CatalogSchema::works() . ' WHERE mangabaka_id = %d LIMIT 1', $mangabaka_id ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+			ARRAY_A
+		);
+
+		return is_array( $row ) ? $row : null;
+	}
+
+	/**
 	 * The work imported from one MyAnimeList entry, on one shelf.
 	 *
 	 * The shelf is part of the question because MyAnimeList numbers anime
@@ -1128,6 +1149,7 @@ final class CatalogRepository {
 			'kind'             => CatalogSchema::KIND_ANIME,
 			'tenrai_id'        => 0,
 			'mal_id'           => 0,
+			'mangabaka_id'     => 0,
 			'tmdb_id'          => 0,
 			'nh_id'            => 0,
 			'slug'             => '',

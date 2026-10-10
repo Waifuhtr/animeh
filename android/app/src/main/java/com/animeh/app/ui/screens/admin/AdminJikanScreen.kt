@@ -103,6 +103,7 @@ fun AdminJikanScreen(
             saveSettings = viewModel::saveSettings,
             loadMore = viewModel::loadMore,
             import = viewModel::import,
+            setSource = viewModel::setSource,
         ),
     )
 }
@@ -117,6 +118,7 @@ internal class JikanActions(
     val saveSettings: () -> Unit = {},
     val loadMore: () -> Unit = {},
     val import: (JikanHitDto) -> Unit = {},
+    val setSource: (MetadataSource) -> Unit = {},
 )
 
 @Composable
@@ -139,11 +141,12 @@ internal fun AdminJikanContent(
     LaunchedEffect(nearEnd) { if (nearEnd) actions.loadMore() }
 
     AdminScaffold(
-        title = "MyAnimeList'ten içe aktar",
+        title = "Bilgi kaynağından içe aktar",
         onBack = onBack,
         snackbarHost = snackbar,
         actions = {
-            if (state.settingsLoaded) {
+            // The settings are MyAnimeList's (the jikan-edge address).
+            if (state.settingsLoaded && state.source == MetadataSource.MYANIMELIST) {
                 IconButton(onClick = { showSettings = !showSettings }) { Icon(Icons.Filled.Settings, "Ayarlar") }
             }
         },
@@ -159,6 +162,30 @@ internal fun AdminJikanContent(
                 Tab(selected = state.kind == KIND_ANIME, onClick = { actions.setKind(KIND_ANIME) }, text = { Text("Anime") })
                 Tab(selected = state.kind == KIND_MANGA, onClick = { actions.setKind(KIND_MANGA) }, text = { Text("Manga") })
                 Tab(selected = state.kind == KIND_NOVEL, onClick = { actions.setKind(KIND_NOVEL) }, text = { Text("Roman") })
+            }
+
+            // Which database to search. Anime is MyAnimeList only.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Kaynak:", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                MetadataSource.forKind(state.kind).forEach { source ->
+                    androidx.compose.material3.FilterChip(
+                        selected = state.source == source,
+                        onClick = { actions.setSource(source) },
+                        label = { Text(source.label) },
+                    )
+                }
+            }
+            if (state.source == MetadataSource.MANGABAKA) {
+                Text(
+                    "Türkçe başlıklar, kapaklar, yazar ve türler MangaBaka'dan gelir. Kaynak, eser sayfasında belirtilir.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
 
             if (showSettings) {

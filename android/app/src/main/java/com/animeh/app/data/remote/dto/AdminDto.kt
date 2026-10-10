@@ -107,6 +107,9 @@ data class AdminWorkRequest(
     @SerialName("total_episodes") val totalEpisodes: Int? = null,
     val published: Boolean? = null,
     val adult: Boolean? = null,
+    /** Set when the form was filled from a source, so its import screen knows the title. */
+    @SerialName("mal_id") val malId: Long? = null,
+    @SerialName("mangabaka_id") val mangabakaId: Long? = null,
 )
 
 @Serializable

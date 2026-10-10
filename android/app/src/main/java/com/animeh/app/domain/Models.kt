@@ -52,6 +52,8 @@ data class Work(
     val isFavorite: Boolean = false,
     val inWatchlist: Boolean = false,
     val following: Boolean = false,
+    /** Non-zero when the details came from MangaBaka; its licence asks for a credit. */
+    val mangabakaId: Long = 0,
 ) {
     /** The title to show, preferring English when the site's language is not
      *  the romanised original. */

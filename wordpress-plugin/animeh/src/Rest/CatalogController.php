@@ -657,6 +657,9 @@ final class CatalogController {
 			// without searching again.
 			'tmdb_id'        => (int) ( $work['tmdb_id'] ?? 0 ),
 			'mal_id'         => (int) ( $work['mal_id'] ?? 0 ),
+			// Non-zero when the details came from MangaBaka, whose data
+			// licence asks for a credit wherever it is shown.
+			'mangabaka_id'   => (int) ( $work['mangabaka_id'] ?? 0 ),
 		);
 	}
 

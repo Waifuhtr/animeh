@@ -1,5 +1,6 @@
 package com.animeh.app.ui.navigation
 
+import kotlinx.coroutines.flow.first
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
@@ -128,6 +129,7 @@ fun AnimehApp(
         onRoomHandled()
 
         if (joinViewModel.join(code)) {
+            awaitGraph(navController)
             navController.navigate(Routes.ROOM)
         }
     }
@@ -138,6 +140,11 @@ fun AnimehApp(
 
         onWorkHandled()
 
+        // The NavHost lives inside the Scaffold's content, which is composed
+        // during layout — after this effect first runs. Navigating before the
+        // graph exists threw, so opening the app from a "new episode"
+        // notification crashed it on a cold start.
+        awaitGraph(navController)
         navController.navigate(Routes.detail(id))
     }
 
@@ -681,4 +688,9 @@ private fun androidx.navigation.NavGraphBuilder.adminGraph(
     composable(Routes.ADMIN_MANGA) {
         AdminMangaScreen(onBack = { navController.popBackStack() })
     }
+}
+
+/** Suspends until the NavHost has set its graph, so navigating is safe. */
+private suspend fun awaitGraph(navController: NavHostController) {
+    navController.currentBackStackEntryFlow.first()
 }

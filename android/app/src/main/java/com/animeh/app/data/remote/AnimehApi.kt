@@ -765,6 +765,28 @@ interface AdminApi {
     @POST("admin/jikan/import")
     suspend fun jikanImport(@Body body: JikanImportRequest): Response<JikanImportDto>
 
+    /** One entry's details as a work's fields, for the edit form. */
+    @GET("admin/jikan/entry")
+    suspend fun jikanEntry(
+        @Query("mal_id") malId: Long,
+        @Query("kind") kind: String,
+    ): Response<WorkFieldsEnvelopeDto>
+
+    /* ── MangaBaka ───────────────────────────────────────────────────── */
+
+    @GET("admin/mangabaka/search")
+    suspend fun mangabakaSearch(
+        @Query("q") query: String,
+        @Query("kind") kind: String,
+        @Query("page") page: Int = 1,
+    ): Response<MangaBakaSearchDto>
+
+    @POST("admin/mangabaka/import")
+    suspend fun mangabakaImport(@Body body: MangaBakaImportRequest): Response<JikanImportDto>
+
+    @GET("admin/mangabaka/entry")
+    suspend fun mangabakaEntry(@Query("id") id: Long): Response<WorkFieldsEnvelopeDto>
+
     @GET("admin/jikan/settings")
     suspend fun jikanSettings(): Response<JikanSettingsDto>
 

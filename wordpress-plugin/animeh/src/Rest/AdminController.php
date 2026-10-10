@@ -672,7 +672,7 @@ final class AdminController {
 	 * @param array<string, mixed> $work Saved row.
 	 * @return array<string, mixed> The row as it now stands.
 	 */
-	private function optimise_artwork( CatalogRepository $repo, array $work ): array {
+	public function optimise_artwork( CatalogRepository $repo, array $work ): array {
 		if ( ! ImageOptimizer::is_automatic() ) {
 			return $work;
 		}
@@ -2273,6 +2273,10 @@ final class AdminController {
 			'total_episodes'   => array( 'type' => 'integer', 'sanitize_callback' => 'absint' ),
 			'duration_seconds' => array( 'type' => 'integer', 'sanitize_callback' => 'absint' ),
 			'tenrai_id'        => array( 'type' => 'integer', 'sanitize_callback' => 'absint' ),
+			// Set when the form was filled from a metadata source, so its
+			// import screen later knows this title is already here.
+			'mal_id'           => array( 'type' => 'integer', 'sanitize_callback' => 'absint' ),
+			'mangabaka_id'     => array( 'type' => 'integer', 'sanitize_callback' => 'absint' ),
 			'published'        => array( 'type' => 'boolean' ),
 			'adult'            => array( 'type' => 'boolean' ),
 		);

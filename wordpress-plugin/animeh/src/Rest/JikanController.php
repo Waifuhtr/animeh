@@ -69,6 +69,22 @@ final class JikanController {
 			)
 		);
 
+		// The mapped fields of one entry, nothing saved: what the edit
+		// form's "Bilgileri doldur" fills an existing work with.
+		register_rest_route(
+			$namespace,
+			'/admin/jikan/entry',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'entry' ),
+				'permission_callback' => $moderate,
+				'args'                => array(
+					'mal_id' => array( 'type' => 'integer', 'required' => true, 'sanitize_callback' => 'absint' ),
+					'kind'   => array( 'type' => 'string', 'default' => CatalogSchema::KIND_ANIME, 'enum' => $kinds ),
+				),
+			)
+		);
+
 		register_rest_route(
 			$namespace,
 			'/admin/jikan/settings',
@@ -127,6 +143,23 @@ final class JikanController {
 				'page'     => max( 1, (int) $request->get_param( 'page' ) ),
 			)
 		);
+	}
+
+	/**
+	 * The mapped fields of one entry, without saving.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function entry( WP_REST_Request $request ) {
+		$endpoint = CatalogSchema::KIND_ANIME === (string) $request->get_param( 'kind' ) ? 'anime' : 'manga';
+		$data     = ( new JikanClient() )->entry( (int) $request->get_param( 'mal_id' ), $endpoint );
+
+		if ( $data instanceof WP_Error ) {
+			return $data;
+		}
+
+		return new WP_REST_Response( array( 'fields' => JikanMapper::work( $data, $endpoint ) ) );
 	}
 
 	/**
@@ -208,6 +241,11 @@ final class JikanController {
 		);
 
 		$work = $repo->work( (int) $saved );
+
+		// The cover into our own bucket, when the site copies artwork.
+		if ( null !== $work ) {
+			$work = ( new AdminController() )->optimise_artwork( $repo, $work );
+		}
 
 		return new WP_REST_Response(
 			array(

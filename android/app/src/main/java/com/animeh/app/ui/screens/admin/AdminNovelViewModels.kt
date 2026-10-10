@@ -14,6 +14,7 @@ import com.animeh.app.data.remote.dto.NovelChapterRequest
 import com.animeh.app.data.remote.dto.NovelImageDto
 import com.animeh.app.data.repository.JikanRepository
 import com.animeh.app.data.remote.dto.JikanHitDto
+import com.animeh.app.data.remote.dto.JikanSearchDto
 import com.animeh.app.data.repository.NovelRepository
 import com.animeh.app.domain.KIND_ANIME
 import com.animeh.app.novel.EpubParser
@@ -619,6 +620,13 @@ class AdminNovelImportViewModel @Inject constructor(
 @Immutable
 data class JikanState(
     val kind: String = KIND_ANIME,
+    /**
+     * Which source is searched. MangaBaka for manga and novels — Turkish
+     * titles, covers, authors — and MyAnimeList for anime, which MangaBaka
+     * does not have. The rows keep JikanHitDto's shape either way; `malId`
+     * then holds the MangaBaka series id.
+     */
+    val source: MetadataSource = MetadataSource.MYANIMELIST,
     val query: String = "",
     val loading: Boolean = false,
     val results: List<JikanHitDto> = emptyList(),
@@ -639,6 +647,7 @@ data class JikanState(
 @HiltViewModel
 class AdminJikanViewModel @Inject constructor(
     private val jikan: JikanRepository,
+    private val mangaBaka: com.animeh.app.data.repository.MangaBakaRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(JikanState())
@@ -666,7 +675,14 @@ class AdminJikanViewModel @Inject constructor(
 
     fun setKind(kind: String) {
         if (kind == _state.value.kind) return
-        _state.update { it.copy(kind = kind, results = emptyList(), page = 1) }
+        // Each shelf opens on its best source: MangaBaka has no anime.
+        _state.update { it.copy(kind = kind, source = MetadataSource.forKind(kind).first(), results = emptyList(), page = 1) }
+        if (_state.value.query.isNotBlank()) search(1)
+    }
+
+    fun setSource(source: MetadataSource) {
+        if (source == _state.value.source || source !in MetadataSource.forKind(_state.value.kind)) return
+        _state.update { it.copy(source = source, results = emptyList(), page = 1) }
         if (_state.value.query.isNotBlank()) search(1)
     }
 
@@ -689,7 +705,29 @@ class AdminJikanViewModel @Inject constructor(
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             _state.update { it.copy(loading = true) }
-            when (val result = jikan.search(state.query.trim(), state.kind, page)) {
+            val answer = when (state.source) {
+                MetadataSource.MYANIMELIST -> jikan.search(state.query.trim(), state.kind, page)
+                MetadataSource.MANGABAKA -> when (val r = mangaBaka.search(state.query.trim(), state.kind, page)) {
+                    is AppResult.Success -> AppResult.Success(
+                        JikanSearchDto(
+                            items = r.data.items.map {
+                                JikanHitDto(
+                                    malId = it.id, title = it.title, posterUrl = it.posterUrl, synopsis = it.synopsis,
+                                    type = listOfNotNull(it.type.ifBlank { null }, it.year.takeIf { y -> y > 0 }?.toString(), if (it.adult) "18+" else null).joinToString(" · "),
+                                    kind = it.kind, score = it.score, count = it.count, workId = it.workId,
+                                )
+                            },
+                            hasNext = r.data.hasNext,
+                            page = r.data.page,
+                        )
+                    )
+                    is AppResult.Failure -> r
+                }
+            }
+            // A search answered after the source or the shelf changed is
+            // not this list's.
+            if (state.source != _state.value.source || state.kind != _state.value.kind) return@launch
+            when (val result = answer) {
                 is AppResult.Success -> _state.update {
                     it.copy(
                         loading = false,
@@ -717,9 +755,13 @@ class AdminJikanViewModel @Inject constructor(
         viewModelScope.launch {
             _state.update { it.copy(importing = hit.malId) }
 
-            // The id is MyAnimeList's anime or manga number; novels live
-            // under manga there, so the shelf the search was on decides.
-            when (val result = jikan.import(hit.malId, _state.value.kind, _state.value.publishOnImport)) {
+            // For MyAnimeList the id is its anime or manga number, and novels
+            // live under manga there, so the shelf the search was on decides.
+            val outcome = when (_state.value.source) {
+                MetadataSource.MYANIMELIST -> jikan.import(hit.malId, _state.value.kind, _state.value.publishOnImport)
+                MetadataSource.MANGABAKA -> mangaBaka.import(hit.malId, _state.value.publishOnImport)
+            }
+            when (val result = outcome) {
                 is AppResult.Success -> {
                     val work = result.data.work
                     _state.update { state ->

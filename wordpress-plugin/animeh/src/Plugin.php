@@ -28,6 +28,7 @@ use Animeh\Rest\MeController;
 use Animeh\Rest\MigrationController;
 use Animeh\Rest\Permissions;
 use Animeh\Rest\RoomLinkPage;
+use Animeh\Rest\MangaBakaController;
 use Animeh\Rest\MangaController;
 use Animeh\Rest\NovelController;
 use Animeh\Rest\RewardsController;
@@ -94,6 +95,7 @@ final class Plugin {
 				( new MangaController() )->register_routes();
 				( new NovelController() )->register_routes();
 				( new JikanController() )->register_routes();
+				( new MangaBakaController() )->register_routes();
 				( new ShortsController() )->register_routes();
 			}
 		);

@@ -45,6 +45,8 @@ data class WorkDto(
     @SerialName("in_watchlist") @Serializable(with = LenientBoolean::class) val inWatchlist: Boolean = false,
     /** The bell: whether this account is told when an episode goes up. */
     @Serializable(with = LenientBoolean::class) val following: Boolean = false,
+    /** Non-zero when the details came from MangaBaka, which asks to be credited. */
+    @SerialName("mangabaka_id") val mangabakaId: Long = 0,
 )
 
 @Serializable

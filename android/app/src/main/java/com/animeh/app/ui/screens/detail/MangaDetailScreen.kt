@@ -157,6 +157,7 @@ internal fun MangaDetailScreen(
 
                 item(contentType = "about") {
                     AboutCard(work.data.synopsis)
+                    MangaBakaCredit(work.data.mangabakaId)
                 }
 
                 item(contentType = "chapters") {
@@ -561,4 +562,20 @@ private fun ChapterRow(chapter: Episode, cover: String, onRead: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * The credit MangaBaka's data licence (CC BY-NC-SA 4.0) asks for, on any
+ * page showing details that came from it.
+ */
+@Composable
+internal fun MangaBakaCredit(mangabakaId: Long) {
+    if (mangabakaId <= 0) return
+
+    Text(
+        "Bilgiler: MangaBaka (mangabaka.org) · CC BY-NC-SA 4.0",
+        style = MaterialTheme.typography.labelSmall,
+        color = TextMuted,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+    )
 }

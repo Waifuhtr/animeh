@@ -8,6 +8,7 @@ import com.animeh.app.data.remote.dto.JikanImportRequest
 import com.animeh.app.data.remote.dto.JikanSearchDto
 import com.animeh.app.data.remote.dto.JikanSettingsDto
 import com.animeh.app.data.remote.dto.JikanSettingsRequest
+import com.animeh.app.data.remote.dto.WorkFieldsDto
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,6 +28,9 @@ class JikanRepository @Inject constructor(
 
     suspend fun import(malId: Long, kind: String, publish: Boolean): AppResult<JikanImportDto> =
         ApiErrorMapper.call { api.jikanImport(JikanImportRequest(malId, kind, publish)) }
+
+    suspend fun entry(malId: Long, kind: String): AppResult<WorkFieldsDto> =
+        ApiErrorMapper.call({ it.fields }) { api.jikanEntry(malId, kind) }
 
     suspend fun settings(): AppResult<JikanSettingsDto> =
         ApiErrorMapper.call { api.jikanSettings() }

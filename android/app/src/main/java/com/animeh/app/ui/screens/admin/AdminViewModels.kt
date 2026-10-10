@@ -142,6 +142,8 @@ class AdminWorksViewModel @Inject constructor(
 @HiltViewModel
 class AdminWorkEditViewModel @Inject constructor(
     private val repository: AdminRepository,
+    private val mangaBaka: com.animeh.app.data.repository.MangaBakaRepository,
+    private val jikan: com.animeh.app.data.repository.JikanRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -214,6 +216,102 @@ class AdminWorkEditViewModel @Inject constructor(
 
     fun update(block: (AdminWorkRequest) -> AdminWorkRequest) {
         _form.update(block)
+    }
+
+    /* ── Filling from a source ───────────────────────────────────────── */
+
+    private val _fill = MutableStateFlow(FillState())
+    val fill: StateFlow<FillState> = _fill.asStateFlow()
+
+    private var fillJob: Job? = null
+
+    /** Open the search, asking for the title the form already has. */
+    fun openFill() {
+        val kind = _form.value.kind ?: KIND_ANIME
+        val source = MetadataSource.forKind(kind).first()
+        _fill.value = FillState(open = true, source = source, query = _form.value.title.orEmpty())
+        if (_fill.value.query.isNotBlank()) fillSearch()
+    }
+
+    fun closeFill() {
+        fillJob?.cancel()
+        _fill.update { it.copy(open = false) }
+    }
+
+    fun setFillSource(source: MetadataSource) {
+        _fill.update { it.copy(source = source, results = emptyList(), error = null) }
+        if (_fill.value.query.isNotBlank()) fillSearch()
+    }
+
+    fun setFillQuery(query: String) {
+        _fill.update { it.copy(query = query) }
+        fillJob?.cancel()
+        fillJob = viewModelScope.launch {
+            delay(450)
+            if (query.isNotBlank()) runFillSearch()
+        }
+    }
+
+    fun fillSearch() {
+        fillJob?.cancel()
+        fillJob = viewModelScope.launch { runFillSearch() }
+    }
+
+    private suspend fun runFillSearch() {
+        val state = _fill.value
+        val kind = _form.value.kind ?: KIND_ANIME
+        _fill.update { it.copy(loading = true, error = null) }
+
+        val result: AppResult<List<SourceHit>> = when (state.source) {
+            MetadataSource.MANGABAKA -> when (val r = mangaBaka.search(state.query.trim(), kind)) {
+                is AppResult.Success -> AppResult.Success(
+                    r.data.items.map {
+                        SourceHit(MetadataSource.MANGABAKA, it.id, it.title, it.posterUrl, it.type, it.year, it.score, it.synopsis, it.adult)
+                    }
+                )
+                is AppResult.Failure -> r
+            }
+            MetadataSource.MYANIMELIST -> when (val r = jikan.search(state.query.trim(), kind)) {
+                is AppResult.Success -> AppResult.Success(
+                    r.data.items.map {
+                        SourceHit(MetadataSource.MYANIMELIST, it.malId, it.title, it.posterUrl, it.type, score = it.score, synopsis = it.synopsis)
+                    }
+                )
+                is AppResult.Failure -> r
+            }
+        }
+
+        _fill.update {
+            when (result) {
+                // One row per entry: a list that repeats a key takes the
+                // screen down, as the novel search once did.
+                is AppResult.Success -> it.copy(loading = false, results = result.data.distinctBy { hit -> hit.source to hit.id })
+                is AppResult.Failure -> it.copy(loading = false, error = result.error.explain())
+            }
+        }
+    }
+
+    /** Fetch one result's fields and lay them over the form. Not saved until Kaydet. */
+    fun applyFill(hit: SourceHit, overwrite: Boolean) {
+        val kind = _form.value.kind ?: KIND_ANIME
+
+        viewModelScope.launch {
+            _fill.update { it.copy(applying = true, error = null) }
+
+            val fields = when (hit.source) {
+                MetadataSource.MANGABAKA -> mangaBaka.entry(hit.id)
+                MetadataSource.MYANIMELIST -> jikan.entry(hit.id, kind)
+            }
+
+            when (fields) {
+                is AppResult.Success -> {
+                    _form.update { applyMetadata(it, fields.data, overwrite) }
+                    _fill.value = FillState()
+                    _artwork.value = "Bilgiler ${hit.source.label} kaynağından dolduruldu. Kaydetmeyi unutma."
+                }
+                is AppResult.Failure -> _fill.update { it.copy(applying = false, error = fields.error.explain()) }
+            }
+        }
     }
 
     private val _artwork = MutableStateFlow<String?>(null)

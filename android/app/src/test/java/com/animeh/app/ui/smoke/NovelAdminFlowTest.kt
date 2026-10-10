@@ -100,6 +100,10 @@ class NovelAdminFlowTest {
                 Response.success(JikanSearchDto(items = listOf(hit, hit, hit.copy(malId = 2, title = "Başka"))))
             }
             "jikanSettings" -> Response.success(JikanSettingsDto(baseUrl = "https://jikan.lucashdo.com"))
+            "mangabakaSearch" -> {
+                val hit = com.animeh.app.data.remote.dto.MangaBakaHitDto(id = 3397, title = "Sadece Ben Seviye Atlıyorum", type = "Manhwa", kind = "manga")
+                Response.success(com.animeh.app.data.remote.dto.MangaBakaSearchDto(items = listOf(hit, hit, hit.copy(id = 9, title = "Başka"))))
+            }
             "works" -> Response.success(WorkListDto(items = listOf(novel.copy(kind = args[1] as String, title = "Raf: ${args[1]}"))))
             else -> null
         }
@@ -219,12 +223,25 @@ class NovelAdminFlowTest {
 
     @Test
     fun `myanimelist view model keeps one row per entry`() {
-        val viewModel = AdminJikanViewModel(JikanRepository(adminApi))
+        val viewModel = AdminJikanViewModel(JikanRepository(adminApi), com.animeh.app.data.repository.MangaBakaRepository(adminApi))
         viewModel.setKind(KIND_NOVEL)
+        viewModel.setSource(com.animeh.app.ui.screens.admin.MetadataSource.MYANIMELIST)
         viewModel.setQuery("overlord")
         viewModel.search(1)
         waitFor { viewModel.state.value.results.isNotEmpty() }
         assertEquals(listOf(81669L, 2L), viewModel.state.value.results.map { it.malId })
+    }
+
+    @Test
+    fun `manga shelf searches MangaBaka by default, one row per series`() {
+        val viewModel = AdminJikanViewModel(JikanRepository(adminApi), com.animeh.app.data.repository.MangaBakaRepository(adminApi))
+        viewModel.setKind(com.animeh.app.domain.KIND_MANGA)
+        assertEquals(com.animeh.app.ui.screens.admin.MetadataSource.MANGABAKA, viewModel.state.value.source)
+        viewModel.setQuery("solo leveling")
+        viewModel.search(1)
+        waitFor { viewModel.state.value.results.isNotEmpty() }
+        assertEquals(listOf(3397L, 9L), viewModel.state.value.results.map { it.malId })
+        assertTrue(calls.any { it.first == "mangabakaSearch" })
     }
 
     @Test

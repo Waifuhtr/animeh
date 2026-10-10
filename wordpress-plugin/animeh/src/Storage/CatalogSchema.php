@@ -27,7 +27,7 @@ final class CatalogSchema {
 	/**
 	 * Bumped whenever a table definition changes.
 	 */
-	public const VERSION = '11';
+	public const VERSION = '12';
 
 	/**
 	 * Option holding the installed catalog version.
@@ -305,6 +305,9 @@ final class CatalogSchema {
 			-- from `mal_id` because they number different things and a work
 			-- can carry both.
 			nh_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			-- The MangaBaka series a manga or novel was filled from, so a
+			-- second import updates it instead of adding a copy.
+			mangabaka_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			slug varchar(191) NOT NULL DEFAULT '',
 			title varchar(255) NOT NULL DEFAULT '',
 			title_english varchar(255) NOT NULL DEFAULT '',

@@ -454,7 +454,7 @@
     <string name="admin_manga">Manga</string>
     <string name="admin_novel">Romanlar</string>
     <string name="admin_novel_library">Roman kütüphanesi</string>
-    <string name="admin_jikan">MyAnimeList (Jikan) içe aktar</string>
+    <string name="admin_jikan">Bilgi içe aktar (MangaBaka, MyAnimeList)</string>
     <string name="admin_manga_library">Manga Kütüphanesi</string>
     <string name="admin_manga_sources">Manga Kaynakları</string>
     <string name="admin_manga_bridge">Manga Sitesi Köprüsü</string>

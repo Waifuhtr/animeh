@@ -2777,3 +2777,100 @@ describe( 'JikanMapper', static function (): void {
 		same( '', \Animeh\Support\JikanMapper::status( 'On Hiatus' ) );
 	} );
 } );
+
+describe( 'MangaBakaMapper', static function (): void {
+
+	// Trimmed from a real /v1/series/{id} answer.
+	$series = static fn (): array => array(
+		'id'              => 3397,
+		'title'           => 'Solo Leveling',
+		'native_title'    => '나 혼자만 레벨업',
+		'romanized_title' => 'Na Honjaman Lebel-eob',
+		'titles'          => array(
+			array( 'language' => 'ko', 'traits' => array( 'native' ), 'title' => '나 혼자만 레벨업', 'is_primary' => true ),
+			array( 'language' => 'tr', 'traits' => array( 'alternative' ), 'title' => 'Ben yanlız gelişirim', 'is_primary' => false ),
+			array( 'language' => 'tr', 'traits' => array( 'official' ), 'title' => 'Sadece Ben Seviye Atlıyorum', 'is_primary' => true ),
+			array( 'language' => 'en', 'traits' => array( 'official' ), 'title' => 'Solo Leveling', 'is_primary' => true ),
+		),
+		'cover'           => array(
+			'raw'  => array( 'url' => 'https://images.mangabaka.dev/raw.jpg' ),
+			'x150' => array( 'x1' => 'https://cdn.mangabaka.dev/150@1', 'x2' => 'https://cdn.mangabaka.dev/150@2' ),
+			'x350' => array( 'x1' => 'https://cdn.mangabaka.dev/350@1', 'x2' => 'https://cdn.mangabaka.dev/350@2' ),
+		),
+		'authors'         => array( 'Chu-Gong' ),
+		'artists'         => array( 'DUBU (Redice Studio)', 'Chu-Gong' ),
+		'description'     => "In a world of **Hunters**, <br>Sung Jinwoo is [the weakest](https://x.y).\n\n\n\n*Source: Tapas*",
+		'year'            => 2018,
+		'status'          => 'completed',
+		'content_rating'  => 'safe',
+		'type'            => 'manhwa',
+		'rating'          => 86.1666666666667,
+		'total_chapters'  => '201',
+		'genres'          => array( 'action', 'slice_of_life', 'sci-fi' ),
+		'source'          => array( 'my_anime_list' => array( 'id' => 121496 ) ),
+	);
+
+	it( 'türkçe başlık gösteriliyor, uluslararası başlık ingilizce alana geçiyor', static function () use ( $series ): void {
+		$row = \Animeh\Support\MangaBakaMapper::work( $series() );
+
+		same( 'Sadece Ben Seviye Atlıyorum', $row['title'] );
+		same( 'Solo Leveling', $row['title_english'] );
+		same( '나 혼자만 레벨업', $row['title_japanese'] );
+		same( array( 'Na Honjaman Lebel-eob', 'Ben yanlız gelişirim' ), $row['synonyms'] );
+	} );
+
+	it( 'alanları katalog değerlerine çeviriyor', static function () use ( $series ): void {
+		$row = \Animeh\Support\MangaBakaMapper::work( $series() );
+
+		same( 'manga', $row['kind'] );
+		same( 'Manhwa', $row['format'] );
+		same( 'finished', $row['status'] );
+		same( 8.62, $row['score'] );
+		same( 201, $row['total_episodes'] );
+		same( 'Chu-Gong, DUBU (Redice Studio)', $row['author'] );
+		same( array( 'Action', 'Slice of Life', 'Sci-Fi' ), $row['genres'] );
+		same( 'https://cdn.mangabaka.dev/350@2', $row['poster_url'] );
+		same( 3397, $row['mangabaka_id'] );
+		same( 121496, $row['mal_id'] );
+		same( false, $row['adult'] );
+	} );
+
+	it( 'açıklamadaki işaretleri temizliyor', static function () use ( $series ): void {
+		same(
+			"In a world of Hunters, \nSung Jinwoo is the weakest.\n\nSource: Tapas",
+			\Animeh\Support\MangaBakaMapper::work( $series() )['synopsis']
+		);
+	} );
+
+	it( 'türkçe başlığı olmayan seri kendi başlığıyla geliyor', static function () use ( $series ): void {
+		$data           = $series();
+		$data['titles'] = array();
+		$row            = \Animeh\Support\MangaBakaMapper::work( $data );
+
+		same( 'Solo Leveling', $row['title'] );
+		same( '', $row['title_english'] );
+	} );
+
+	it( 'roman rafını ve yetişkin derecesini tanıyor', static function (): void {
+		same( 'novel', \Animeh\Support\MangaBakaMapper::kind( 'novel' ) );
+		same( 'manga', \Animeh\Support\MangaBakaMapper::kind( 'manhua' ) );
+		same( true, \Animeh\Support\MangaBakaMapper::adult( 'pornographic' ) );
+		same( true, \Animeh\Support\MangaBakaMapper::adult( 'erotica' ) );
+		same( false, \Animeh\Support\MangaBakaMapper::adult( 'suggestive' ) );
+	} );
+
+	it( 'kapak yoksa ham adrese, o da yoksa boşa düşüyor', static function (): void {
+		same( 'https://raw', \Animeh\Support\MangaBakaMapper::cover( array( 'cover' => array( 'raw' => array( 'url' => 'https://raw' ) ) ), 'x350' ) );
+		same( '', \Animeh\Support\MangaBakaMapper::cover( array(), 'x350' ) );
+	} );
+
+	it( 'arama sonucu kısa açıklama ve küçük kapakla geliyor', static function () use ( $series ): void {
+		$hit = \Animeh\Support\MangaBakaMapper::hit( $series() );
+
+		same( 3397, $hit['id'] );
+		same( 'Sadece Ben Seviye Atlıyorum', $hit['title'] );
+		same( 'https://cdn.mangabaka.dev/150@2', $hit['poster_url'] );
+		same( 'Manhwa', $hit['type'] );
+		same( 2018, $hit['year'] );
+	} );
+} );

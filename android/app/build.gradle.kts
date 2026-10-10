@@ -29,8 +29,8 @@ android {
         applicationId = "com.animeh.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.6.1"
+        versionCode = 3
+        versionName = "0.6.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -233,6 +233,9 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
+    // The design gallery runs the whole app under Hilt against a fake server.
+    testImplementation(libs.hilt.android.testing)
+    kspTest(libs.hilt.compiler)
 
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

@@ -90,14 +90,16 @@ class AdminWorksViewModel @Inject constructor(
      * is looking after them, so the screen says which one it is showing and
      * the same list serves both.
      */
-    private var kind: String = KIND_ANIME
+    private var kind: String? = null
 
     private var searchJob: Job? = null
 
-    init {
-        load()
-    }
+    private var loadJob: Job? = null
 
+    // No load in init. The screen says which shelf it is first; loading the
+    // anime shelf here and the requested one a moment later put the animes
+    // on screen under "Romanlar" — and when the anime answer arrived second,
+    // left them there.
     fun setKind(value: String) {
         if (kind == value) return
         kind = value
@@ -114,9 +116,14 @@ class AdminWorksViewModel @Inject constructor(
     }
 
     fun load() {
-        viewModelScope.launch {
+        val shelf = kind ?: return
+
+        // Only the newest request may write the list: an older answer for
+        // another shelf or another search must not land on top of it.
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _state.value = UiState.Loading
-            _state.value = when (val result = repository.works(_query.value, kind)) {
+            _state.value = when (val result = repository.works(_query.value, shelf)) {
                 is AppResult.Success ->
                     if (result.data.isEmpty()) UiState.Empty else UiState.Success(result.data)
                 is AppResult.Failure -> UiState.Error(result.error)

@@ -154,6 +154,11 @@ def check(root):
                     continue
                 if f"{pkg}.{symbol}" in src or declared_here(body, symbol):
                     continue
+                # A Compose test calls `compose.setContent { }` on its rule:
+                # a member of ComposeContentTestRule, not the activity
+                # extension, and nothing to import.
+                if symbol == "setContent" and "androidx.compose.ui.test.junit4" in src:
+                    continue
                 problems.append(f"{path}: '{symbol}' used but not imported from {pkg}")
     return checked, problems
 

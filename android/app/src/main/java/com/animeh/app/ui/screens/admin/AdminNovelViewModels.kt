@@ -75,13 +75,16 @@ class AdminNovelChaptersViewModel @Inject constructor(
     private val _state = MutableStateFlow(AdminNovelChaptersState())
     val state: StateFlow<AdminNovelChaptersState> = _state.asStateFlow()
 
-    init {
-        load()
-    }
+    private var loadJob: Job? = null
+
+    // Loaded by the screen each time it is shown — coming back from the
+    // editor or an import has to show what changed — so not here as well.
 
     fun load() {
-        viewModelScope.launch {
-            _state.update { it.copy(loading = true) }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            // The spinner only the first time; a refresh keeps the list up.
+            _state.update { it.copy(loading = it.chapters.isEmpty()) }
 
             when (val result = novels.adminChapters(workId)) {
                 is AppResult.Success -> _state.update {
@@ -690,7 +693,12 @@ class AdminJikanViewModel @Inject constructor(
                 is AppResult.Success -> _state.update {
                     it.copy(
                         loading = false,
-                        results = if (page > 1) it.results + result.data.items else result.data.items,
+                        // One row per entry. MyAnimeList's search pages
+                        // overlap, and the novel search merges two of them;
+                        // the same entry twice is the same list key twice,
+                        // which a lazy list does not survive.
+                        results = (if (page > 1) it.results + result.data.items else result.data.items)
+                            .distinctBy { hit -> hit.kind to hit.malId },
                         page = page,
                         hasNext = result.data.hasNext,
                     )

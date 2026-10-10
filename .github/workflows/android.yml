@@ -110,6 +110,14 @@ jobs:
       # kurulan yapı `debug`. İsmine rağmen debuggable değil: build.gradle.kts
       # içinde kapatılmış, yani ART metotları derleyebiliyor ve Compose'un
       # baseline profilleri okunuyor.
+      # Ekranlar JVM üzerinde, uygulamanın kendi temasıyla gerçekten çiziliyor
+      # (Robolectric). Telefonda çökme olarak görülen iki hata — temanın
+      # belirtilmemiş harf aralığıyla çarpma ve listede aynı anahtarın iki
+      # kez kullanılması — burada testi düşürür, APK'ya ulaşmaz.
+      - name: Ekran testleri (Robolectric)
+        working-directory: android
+        run: ./gradlew testDebugUnitTest --tests 'com.animeh.app.ui.smoke.*' --no-daemon --console=plain
+
       - name: Debug APK derle
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --console=plain --stacktrace

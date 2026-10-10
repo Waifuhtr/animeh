@@ -306,6 +306,8 @@ final class NovelController {
 			);
 		}
 
+		$was_published = false;
+
 		$chapter_id = (int) $request->get_param( 'chapter_id' );
 		if ( $chapter_id > 0 ) {
 			$existing = $repo->episode( $chapter_id );
@@ -316,6 +318,10 @@ final class NovelController {
 			// The same number is the same chapter: an import run twice
 			// replaces what the first one wrote instead of doubling it.
 			$chapter_id = self::chapter_by_number( (int) $work['id'], $number );
+		}
+
+		if ( $chapter_id > 0 ) {
+			$was_published = ! empty( $repo->episode( $chapter_id )['published'] ?? 0 );
 		}
 
 		$data = array(
@@ -356,6 +362,10 @@ final class NovelController {
 		$words   = ( new NovelRepository() )->save_text( $saved, (int) $work['id'], $body, (string) $request->get_param( 'source' ) );
 		$chapter = $repo->episode( $saved );
 
+		if ( $request->get_param( 'published' ) && ! $was_published && null !== $chapter ) {
+			( new AdminController() )->announce_episode( $repo, $chapter );
+		}
+
 		return new WP_REST_Response(
 			array(
 				'chapter' => null !== $chapter ? self::chapter_payload( $chapter, $words ) : null,
@@ -394,6 +404,13 @@ final class NovelController {
 		}
 
 		$fresh = $repo->episode( (int) $chapter['id'] );
+
+		// Followers hear about it when it goes out, as with an anime episode —
+		// on the transition only, so saving a published chapter again does
+		// not ring the bell a second time.
+		if ( $published && empty( $chapter['published'] ) && null !== $fresh ) {
+			( new AdminController() )->announce_episode( $repo, $fresh );
+		}
 		$text  = ( new NovelRepository() )->text( (int) $chapter['id'] );
 
 		return new WP_REST_Response(

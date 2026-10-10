@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -81,8 +81,6 @@ fun AdminJikanScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    var showSettings by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
 
     LaunchedEffect(state.message) {
         val message = state.message ?: return@LaunchedEffect
@@ -92,13 +90,53 @@ fun AdminJikanScreen(
         viewModel.dismissMessage()
     }
 
+    AdminJikanContent(
+        state = state,
+        snackbar = snackbar,
+        onBack = onBack,
+        actions = JikanActions(
+            setKind = viewModel::setKind,
+            setQuery = viewModel::setQuery,
+            setPublish = viewModel::setPublish,
+            setBaseUrl = viewModel::setBaseUrl,
+            setEnabled = viewModel::setEnabled,
+            saveSettings = viewModel::saveSettings,
+            loadMore = viewModel::loadMore,
+            import = viewModel::import,
+        ),
+    )
+}
+
+/** What the Jikan screen can ask for — apart from the view model so it can be drawn in a test. */
+internal class JikanActions(
+    val setKind: (String) -> Unit = {},
+    val setQuery: (String) -> Unit = {},
+    val setPublish: (Boolean) -> Unit = {},
+    val setBaseUrl: (String) -> Unit = {},
+    val setEnabled: (Boolean) -> Unit = {},
+    val saveSettings: () -> Unit = {},
+    val loadMore: () -> Unit = {},
+    val import: (JikanHitDto) -> Unit = {},
+)
+
+@Composable
+internal fun AdminJikanContent(
+    state: JikanState,
+    snackbar: SnackbarHostState,
+    onBack: () -> Unit,
+    actions: JikanActions,
+) {
+    var showSettings by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
     val nearEnd by remember {
         derivedStateOf {
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            last >= listState.layoutInfo.totalItemsCount - 3
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 3
         }
     }
-    LaunchedEffect(nearEnd) { if (nearEnd) viewModel.loadMore() }
+    LaunchedEffect(nearEnd) { if (nearEnd) actions.loadMore() }
 
     AdminScaffold(
         title = "MyAnimeList'ten içe aktar",
@@ -118,9 +156,9 @@ fun AdminJikanScreen(
                     else -> 0
                 },
             ) {
-                Tab(selected = state.kind == KIND_ANIME, onClick = { viewModel.setKind(KIND_ANIME) }, text = { Text("Anime") })
-                Tab(selected = state.kind == KIND_MANGA, onClick = { viewModel.setKind(KIND_MANGA) }, text = { Text("Manga") })
-                Tab(selected = state.kind == KIND_NOVEL, onClick = { viewModel.setKind(KIND_NOVEL) }, text = { Text("Roman") })
+                Tab(selected = state.kind == KIND_ANIME, onClick = { actions.setKind(KIND_ANIME) }, text = { Text("Anime") })
+                Tab(selected = state.kind == KIND_MANGA, onClick = { actions.setKind(KIND_MANGA) }, text = { Text("Manga") })
+                Tab(selected = state.kind == KIND_NOVEL, onClick = { actions.setKind(KIND_NOVEL) }, text = { Text("Roman") })
             }
 
             if (showSettings) {
@@ -128,20 +166,20 @@ fun AdminJikanScreen(
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Jikan entegrasyonu açık", modifier = Modifier.weight(1f))
-                            Switch(checked = state.enabled, onCheckedChange = viewModel::setEnabled)
+                            Switch(checked = state.enabled, onCheckedChange = actions.setEnabled)
                         }
                         OutlinedTextField(
                             value = state.baseUrl,
-                            onValueChange = viewModel::setBaseUrl,
+                            onValueChange = actions.setBaseUrl,
                             label = { Text("jikan-edge adresi") },
                             supportingText = { Text("Varsayılan: ${state.defaultBaseUrl}. Kendi kurulumun varsa onun adresi.") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row {
-                            TextButton(onClick = { viewModel.setBaseUrl(state.defaultBaseUrl) }) { Text("Varsayılana dön") }
+                            TextButton(onClick = { actions.setBaseUrl(state.defaultBaseUrl) }) { Text("Varsayılana dön") }
                             Spacer(Modifier.weight(1f))
-                            Button(onClick = viewModel::saveSettings) { Text("Kaydet") }
+                            Button(onClick = actions.saveSettings) { Text("Kaydet") }
                         }
                     }
                 }
@@ -149,7 +187,7 @@ fun AdminJikanScreen(
 
             OutlinedTextField(
                 value = state.query,
-                onValueChange = viewModel::setQuery,
+                onValueChange = actions.setQuery,
                 placeholder = {
                     Text(
                         when (state.kind) {
@@ -170,7 +208,7 @@ fun AdminJikanScreen(
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.weight(1f),
                 )
-                Switch(checked = state.publishOnImport, onCheckedChange = viewModel::setPublish)
+                Switch(checked = state.publishOnImport, onCheckedChange = actions.setPublish)
             }
 
             HorizontalDivider(Modifier.padding(top = 8.dp), color = TextMuted.copy(alpha = 0.15f))
@@ -191,8 +229,10 @@ fun AdminJikanScreen(
             }
 
             LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(state.results, key = { "${it.kind}-${it.malId}" }) { hit ->
-                    JikanRow(hit, importing = state.importing == hit.malId, onImport = { viewModel.import(hit) })
+                // The index is part of the key as a last line of defence: a
+                // duplicate that slipped through must not take the app down.
+                itemsIndexed(state.results, key = { index, hit -> "${hit.kind}-${hit.malId}-$index" }) { _, hit ->
+                    JikanRow(hit, importing = state.importing == hit.malId, onImport = { actions.import(hit) })
                 }
                 if (state.loading) {
                     item {

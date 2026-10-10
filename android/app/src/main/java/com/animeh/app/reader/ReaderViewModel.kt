@@ -15,6 +15,7 @@ import com.animeh.app.domain.Work
 import com.animeh.app.domain.toDomain
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -137,7 +138,8 @@ class ReaderViewModel @Inject constructor(
         val chapter = state.chapter ?: return
 
         reportJob?.cancel()
-        viewModelScope.launch {
+        // Survives the screen closing; see NovelReaderViewModel.flush.
+        viewModelScope.launch(NonCancellable) {
             manga.reportProgress(
                 workId = chapter.workId,
                 chapterId = chapter.id,

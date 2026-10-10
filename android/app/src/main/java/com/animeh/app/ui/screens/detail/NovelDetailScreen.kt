@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.animeh.app.core.UiState
+import com.animeh.app.data.remote.dto.ReviewDto
 import com.animeh.app.domain.Episode
 import com.animeh.app.domain.Work
 import com.animeh.app.domain.WorkStatus
@@ -108,12 +109,54 @@ internal fun NovelDetailScreen(
     onGenreClick: (genre: String, kind: String) -> Unit,
     viewModel: DetailViewModel,
 ) {
+    NovelDetailContent(
+        state = state,
+        signedIn = signedIn,
+        onBack = onBack,
+        onReadChapter = onReadChapter,
+        onSignIn = onSignIn,
+        onRecommend = onRecommend,
+        onGenreClick = onGenreClick,
+        actions = NovelDetailActions(
+            retry = viewModel::load,
+            toggleFavorite = viewModel::toggleFavorite,
+            toggleWatchlist = viewModel::toggleWatchlist,
+            submitReview = viewModel::submitReview,
+            deleteReview = viewModel::deleteReview,
+            vote = viewModel::vote,
+            report = viewModel::report,
+        ),
+    )
+}
+
+/** What the page can ask the view model to do — kept apart so the page can be drawn in a test. */
+internal class NovelDetailActions(
+    val retry: () -> Unit = {},
+    val toggleFavorite: () -> Unit = {},
+    val toggleWatchlist: () -> Unit = {},
+    val submitReview: (Int, String, Boolean) -> Unit = { _, _, _ -> },
+    val deleteReview: (ReviewDto) -> Unit = {},
+    val vote: (ReviewDto, Int) -> Unit = { _, _ -> },
+    val report: (ReviewDto, String, String) -> Unit = { _, _, _ -> },
+)
+
+@Composable
+internal fun NovelDetailContent(
+    state: DetailUiState,
+    signedIn: Boolean,
+    onBack: () -> Unit,
+    onReadChapter: (Long) -> Unit,
+    onSignIn: () -> Unit,
+    onRecommend: (Long) -> Unit,
+    onGenreClick: (genre: String, kind: String) -> Unit,
+    actions: NovelDetailActions,
+) {
     when (val work = state.work) {
         is UiState.Loading -> Box(Modifier.fillMaxSize().background(SurfaceBase), Alignment.Center) {
             CircularProgressIndicator(color = AccentPrimary)
         }
 
-        is UiState.Error -> ErrorState(work.error, onRetry = viewModel::load)
+        is UiState.Error -> ErrorState(work.error, onRetry = actions.retry)
 
         is UiState.Empty -> EmptyState("Bu roman bulunamadı.", Icons.AutoMirrored.Filled.MenuBook)
 
@@ -134,7 +177,7 @@ internal fun NovelDetailScreen(
                         work = work.data,
                         favourite = state.isFavorite,
                         onBack = onBack,
-                        onFavourite = { viewModel.toggleFavorite() },
+                        onFavourite = actions.toggleFavorite,
                         onRecommend = { onRecommend(work.data.id) },
                     )
                 }
@@ -151,7 +194,7 @@ internal fun NovelDetailScreen(
                         onRead = { chapter ->
                             if (signedIn) onReadChapter(chapter.id) else onSignIn()
                         },
-                        onBookmark = { viewModel.toggleWatchlist() },
+                        onBookmark = actions.toggleWatchlist,
                     )
                 }
 
@@ -162,7 +205,7 @@ internal fun NovelDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(top = 18.dp),
                         ) {
-                            items(work.data.genres, key = { it }) { genre ->
+                            items(work.data.genres.distinct(), key = { it }) { genre ->
                                 Surface(
                                     color = Color.Transparent,
                                     shape = RoundedCornerShape(20.dp),
@@ -244,10 +287,10 @@ internal fun NovelDetailScreen(
                         average = state.rating,
                         ratingCount = state.ratingCount,
                         signedIn = signedIn,
-                        onSubmit = viewModel::submitReview,
-                        onDelete = viewModel::deleteReview,
-                        onVote = viewModel::vote,
-                        onReport = viewModel::report,
+                        onSubmit = actions.submitReview,
+                        onDelete = actions.deleteReview,
+                        onVote = actions.vote,
+                        onReport = actions.report,
                         onSignIn = onSignIn,
                     )
                 }

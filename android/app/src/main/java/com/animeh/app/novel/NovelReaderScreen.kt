@@ -67,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.animeh.app.core.UiState
@@ -112,27 +113,71 @@ fun NovelReaderScreen(
         onBack()
     }
 
+    NovelReaderContent(
+        state = state,
+        fraction = fraction,
+        settings = settings,
+        chromeVisible = chromeVisible,
+        onToggleChrome = { chromeVisible = !chromeVisible },
+        onRetry = { viewModel.open(chapterId) },
+        onScroll = viewModel::onScroll,
+        onReachedEnd = viewModel::onReachedEnd,
+        onBack = {
+            viewModel.flush()
+            onBack()
+        },
+        onFavourite = viewModel::toggleFavourite,
+        onSettings = { showSettings = true },
+        onChapter = onChapter,
+    )
+
+    if (showSettings) {
+        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
+            SettingsSheet(settings = settings, onChange = viewModel::updateSettings)
+        }
+    }
+}
+
+/**
+ * What the reader draws for a given state — separate from the view model so
+ * every state can be drawn in a test.
+ */
+@Composable
+internal fun NovelReaderContent(
+    state: UiState<NovelReaderState>,
+    fraction: Float,
+    settings: NovelReaderSettings,
+    chromeVisible: Boolean,
+    onToggleChrome: () -> Unit,
+    onRetry: () -> Unit,
+    onScroll: (Int, Float) -> Unit,
+    onReachedEnd: () -> Unit,
+    onBack: () -> Unit,
+    onFavourite: () -> Unit,
+    onSettings: () -> Unit,
+    onChapter: (Long) -> Unit,
+) {
     Box(Modifier.fillMaxSize().background(settings.theme.background)) {
-        when (val loaded = state) {
+        when (state) {
             is UiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 CircularProgressIndicator(color = AccentPrimary)
             }
 
-            is UiState.Error -> ErrorState(loaded.error, onRetry = { viewModel.open(chapterId) })
+            is UiState.Error -> ErrorState(state.error, onRetry = onRetry)
 
             is UiState.Empty -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 Text("Bu bölümün metni henüz eklenmemiş.", color = settings.theme.muted)
             }
 
             is UiState.Success -> {
-                val data = loaded.data
+                val data = state.data
 
                 ChapterText(
                     state = data,
                     settings = settings,
-                    onScroll = viewModel::onScroll,
-                    onReachedEnd = viewModel::onReachedEnd,
-                    onToggleChrome = { chromeVisible = !chromeVisible },
+                    onScroll = onScroll,
+                    onReachedEnd = onReachedEnd,
+                    onToggleChrome = onToggleChrome,
                     onNext = { data.next?.let { onChapter(it.id) } },
                 )
 
@@ -147,12 +192,9 @@ fun NovelReaderScreen(
                         subtitle = data.chapter?.label.orEmpty(),
                         favourite = data.work?.isFavorite == true,
                         settings = settings,
-                        onBack = {
-                            viewModel.flush()
-                            onBack()
-                        },
-                        onFavourite = viewModel::toggleFavourite,
-                        onSettings = { showSettings = true },
+                        onBack = onBack,
+                        onFavourite = onFavourite,
+                        onSettings = onSettings,
                     )
                 }
 
@@ -173,12 +215,6 @@ fun NovelReaderScreen(
                     )
                 }
             }
-        }
-    }
-
-    if (showSettings) {
-        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
-            SettingsSheet(settings = settings, onChange = viewModel::updateSettings)
         }
     }
 }
@@ -245,7 +281,10 @@ private fun ChapterHeader(state: NovelReaderState, settings: NovelReaderSettings
         Text(
             "BÖLÜM ${chapter.displayNumber}",
             style = MaterialTheme.typography.labelLarge,
-            letterSpacing = MaterialTheme.typography.labelLarge.letterSpacing * 3,
+            // A fixed value. The app's type scale leaves letter spacing
+            // unspecified, and multiplying an unspecified unit throws — that
+            // was the crash on opening any novel chapter.
+            letterSpacing = 3.sp,
             color = AccentBright,
         )
 
@@ -428,7 +467,7 @@ private fun ChapterButton(label: String, enabled: Boolean, onClick: () -> Unit, 
 
 /** The "Aa" sheet: size, spacing, typeface, alignment and page colour. */
 @Composable
-private fun SettingsSheet(settings: NovelReaderSettings, onChange: ((NovelReaderSettings) -> NovelReaderSettings) -> Unit) {
+internal fun SettingsSheet(settings: NovelReaderSettings, onChange: ((NovelReaderSettings) -> NovelReaderSettings) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
         Text("Görünüm", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 

@@ -397,7 +397,7 @@ private fun GenreChips(genres: List<String>, onClick: (String) -> Unit) {
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(genres, key = { it }) { genre ->
+        items(genres.distinct(), key = { it }) { genre ->
             Surface(
                 color = AccentPrimary.copy(alpha = 0.16f),
                 shape = RoundedCornerShape(20.dp),

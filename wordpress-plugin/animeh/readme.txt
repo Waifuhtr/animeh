@@ -55,6 +55,11 @@ tanımlayabilirsin.
 
 == Changelog ==
 
+= 0.6.1 =
+* Jikan roman araması her kaydı iki kez döndürüyordu (uygulamayı çökertiyordu); tek istek ve tekrar ayıklama.
+* Jikan aramasında son sayfanın ötesi artık hata değil, boş liste.
+* Roman bölümü yayınlanınca takipçilere bildirim gidiyor.
+
 = 0.6.0 =
 * Roman desteği: `kind = novel`, metin bölümleri (`chapter_texts` tablosu), bölüm içi görseller, okuma ve yönetim uçları.
 * MyAnimeList (jikan-edge) entegrasyonu: anime, manga ve roman arama/içe aktarma.

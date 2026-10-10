@@ -842,7 +842,7 @@ final class AdminController {
 	 * @param array<string, mixed> $episode The episode row, as saved.
 	 * @return int How many devices accepted the notification.
 	 */
-	private function announce_episode( CatalogRepository $repo, array $episode ): int {
+	public function announce_episode( CatalogRepository $repo, array $episode ): int {
 		$work = $repo->work( (int) $episode['work_id'] );
 
 		if ( null === $work ) {

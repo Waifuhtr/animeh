@@ -15,6 +15,7 @@ import com.animeh.app.domain.toDomain
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -124,7 +125,10 @@ class NovelReaderViewModel @Inject constructor(
     /** Whatever has not been sent, on the way out. */
     fun flush() {
         reportJob?.cancel()
-        viewModelScope.launch { report() }
+        // Not cancelled with the screen: leaving the reader is exactly when
+        // the last position is sent, and the view model is cleared right
+        // after — a plain launch would be cancelled mid-request.
+        viewModelScope.launch(NonCancellable) { report() }
     }
 
     private suspend fun report() {

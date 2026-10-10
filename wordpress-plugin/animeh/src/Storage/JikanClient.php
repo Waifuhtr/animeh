@@ -91,6 +91,26 @@ final class JikanClient {
 	 * @return array{items: array<int, array<string, mixed>>, has_next: bool}|WP_Error
 	 */
 	public function search( string $query, string $kind, int $page = 1 ) {
+		$result = $this->search_page( $query, $kind, $page );
+
+		// Past the last page the upstream answers 404 rather than an empty
+		// list. That is the end of the results, not an error to show.
+		if ( $result instanceof WP_Error && $page > 1 && 404 === (int) ( $result->get_error_data()['status'] ?? 0 ) ) {
+			return array( 'items' => array(), 'has_next' => false );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * One page of {@see self::search()}, errors as they came.
+	 *
+	 * @param string $query Text.
+	 * @param string $kind  Shelf.
+	 * @param int    $page  Page.
+	 * @return array{items: array<int, array<string, mixed>>, has_next: bool}|WP_Error
+	 */
+	private function search_page( string $query, string $kind, int $page ) {
 		$page = max( 1, min( 1000, $page ) );
 		$base = array( 'page' => $page );
 
@@ -105,21 +125,21 @@ final class JikanClient {
 		}
 
 		if ( 'novel' === $kind ) {
-			// Two of MyAnimeList's types are novels; asked for separately and
-			// merged, because the filter takes one type at a time.
-			$light = $this->get( '/v1/manga', $base + array( 'type' => 'lightnovel' ) );
-			if ( $light instanceof WP_Error ) {
-				return $light;
+			// One request. jikan-edge answers `type=novel` with exactly the
+			// `type=lightnovel` list, so asking both and merging put every
+			// title in the result twice — and the app's list, keyed by id,
+			// crashed on the duplicate.
+			$hits = $this->hits( $this->get( '/v1/manga', $base + array( 'type' => 'lightnovel' ) ), 'manga' );
+			if ( $hits instanceof WP_Error ) {
+				return $hits;
 			}
-			$plain = $this->get( '/v1/manga', $base + array( 'type' => 'novel' ) );
 
-			$hits  = $this->hits( $light, 'manga' );
-			$other = $plain instanceof WP_Error ? array( 'items' => array(), 'has_next' => false ) : $this->hits( $plain, 'manga' );
-
-			return array(
-				'items'    => array_merge( $hits['items'], $other['items'] ),
-				'has_next' => $hits['has_next'] || $other['has_next'],
+			// And only novels, should the filter ever let manga through.
+			$hits['items'] = array_values(
+				array_filter( $hits['items'], static fn ( array $item ): bool => 'novel' === $item['kind'] )
 			);
+
+			return $hits;
 		}
 
 		return $this->hits( $this->get( '/v1/manga', $base ), 'manga' );
@@ -221,10 +241,15 @@ final class JikanClient {
 
 		$items = array();
 		foreach ( (array) ( $answer['data'] ?? array() ) as $item ) {
-			if ( is_array( $item ) ) {
-				$items[] = \Animeh\Support\JikanMapper::hit( $item, $endpoint );
+			if ( ! is_array( $item ) ) {
+				continue;
+			}
+			$hit = \Animeh\Support\JikanMapper::hit( $item, $endpoint );
+			if ( $hit['mal_id'] > 0 ) {
+				$items[ $hit['mal_id'] ] ??= $hit;
 			}
 		}
+		$items = array_values( $items );
 
 		return array(
 			'items'    => $items,

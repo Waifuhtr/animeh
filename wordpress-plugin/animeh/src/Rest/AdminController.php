@@ -77,7 +77,7 @@ final class AdminController {
 						'kind'     => array(
 							'type'    => 'string',
 							'default' => CatalogSchema::KIND_ANIME,
-							'enum'    => array( CatalogSchema::KIND_ANIME, CatalogSchema::KIND_MANGA ),
+							'enum'    => array( CatalogSchema::KIND_ANIME, CatalogSchema::KIND_MANGA, CatalogSchema::KIND_NOVEL ),
 						),
 						'page'     => array( 'type' => 'integer', 'default' => 1, 'sanitize_callback' => 'absint' ),
 						'per_page' => array( 'type' => 'integer', 'default' => 20, 'sanitize_callback' => 'absint' ),
@@ -2266,7 +2266,7 @@ final class AdminController {
 			'author'           => array( 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
 			'kind'             => array(
 				'type' => 'string',
-				'enum' => array( CatalogSchema::KIND_ANIME, CatalogSchema::KIND_MANGA ),
+				'enum' => array( CatalogSchema::KIND_ANIME, CatalogSchema::KIND_MANGA, CatalogSchema::KIND_NOVEL ),
 			),
 			'genres'           => array( 'type' => array( 'array', 'string' ) ),
 			'synonyms'         => array( 'type' => array( 'array', 'string' ) ),

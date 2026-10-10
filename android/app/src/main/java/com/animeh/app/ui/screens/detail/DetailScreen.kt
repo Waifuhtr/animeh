@@ -1,5 +1,7 @@
 package com.animeh.app.ui.screens.detail
 
+import com.animeh.app.domain.KIND_ANIME
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,7 +42,7 @@ fun DetailScreen(
     workId: Long,
     signedIn: Boolean,
     onBack: () -> Unit,
-    onPlayEpisode: (id: Long, isChapter: Boolean) -> Unit,
+    onPlayEpisode: (id: Long, kind: String) -> Unit,
     onSignIn: () -> Unit,
     onOpenRoom: () -> Unit = {},
     /** Hand a work to a friend. Shown on the manga page; the id is the work. */
@@ -79,7 +81,7 @@ fun DetailScreen(
     // chapter with no pages yet is still a chapter, and sending it to the
     // player would only mean a different empty screen.
     val play: (Long) -> Unit = { episodeId ->
-        if (signedIn) onPlayEpisode(episodeId, state.work.dataOrNull?.isManga == true) else onSignIn()
+        if (signedIn) onPlayEpisode(episodeId, state.work.dataOrNull?.kind ?: KIND_ANIME) else onSignIn()
     }
 
     // Raised by the view model when the page opens on a flagged series, not
@@ -101,6 +103,22 @@ fun DetailScreen(
     // hidden: no seasons, no runtime, no studio, no trailer, and chapters that
     // are read rather than played. The same view model serves both, so the
     // branch costs nothing — everything behind the screen is identical.
+    // A novel's page is a third design again: a book's front, and a table
+    // of contents with reading times.
+    if (state.work.dataOrNull?.isNovel == true) {
+        NovelDetailScreen(
+            state = state,
+            signedIn = signedIn,
+            onBack = onBack,
+            onReadChapter = play,
+            onSignIn = onSignIn,
+            onRecommend = onRecommend,
+            onGenreClick = onGenreClick,
+            viewModel = viewModel,
+        )
+        return
+    }
+
     if (state.work.dataOrNull?.isManga == true) {
         MangaDetailScreen(
             state = state,

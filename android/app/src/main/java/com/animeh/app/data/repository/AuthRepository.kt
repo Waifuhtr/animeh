@@ -4,7 +4,7 @@ import android.os.Build
 import com.animeh.app.core.AppError
 import com.animeh.app.core.AccountGate
 import com.animeh.app.core.AppResult
-import com.animeh.app.data.local.AnimehDatabase
+import com.animeh.app.data.local.LocalAccountData
 import com.animeh.app.data.local.SnapshotCache
 import com.animeh.app.data.prefs.AuthState
 import com.animeh.app.data.prefs.SessionStore
@@ -34,7 +34,7 @@ class AuthRepository @Inject constructor(
     private val userApi: UserApi,
     private val sessionStore: SessionStore,
     private val settingsStore: SettingsStore,
-    private val database: AnimehDatabase,
+    private val localData: LocalAccountData,
     private val snapshotCache: SnapshotCache,
 ) {
 
@@ -51,7 +51,7 @@ class AuthRepository @Inject constructor(
         ApiErrorMapper.call({ it }) {
             publicApi.login(LoginRequest(login.trim(), password, deviceLabel()))
         }.also { result ->
-            if (result is AppResult.Success) sessionStore.save(result.data)
+            if (result is AppResult.Success) startSession(result.data)
         }.let { result ->
             when (result) {
                 is AppResult.Success -> AppResult.Success(result.data.user)
@@ -70,7 +70,7 @@ class AuthRepository @Inject constructor(
             publicApi.register(RegisterRequest(username.trim(), email.trim(), password, deviceLabel()))
         }
 
-        if (result is AppResult.Success) sessionStore.save(result.data)
+        if (result is AppResult.Success) startSession(result.data)
 
         return when (result) {
             is AppResult.Success -> AppResult.Success(result.data.user)
@@ -190,9 +190,17 @@ class AuthRepository @Inject constructor(
         // exactly as personal, and leaving them means the next person on this
         // device sees the previous one's numbers for however long it takes the
         // next network call to overwrite them.
-        database.progressDao().clear()
-        database.libraryDao().clear()
-        database.snapshotDao().clear()
+        localData.wipe()
+    }
+
+    /**
+     * Keep a new session, after making sure the local rows are this
+     * account's. A different account than the one whose history is on the
+     * device wipes it first — see [LocalAccountData].
+     */
+    private suspend fun startSession(session: SessionDto) {
+        localData.claimFor(session.user.id)
+        sessionStore.save(session)
     }
 
     /** A human-readable device name for the sessions list. */

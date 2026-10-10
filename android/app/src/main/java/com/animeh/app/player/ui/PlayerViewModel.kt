@@ -180,7 +180,7 @@ class PlayerViewModel @Inject constructor(
                 // gets are not compatible, so the room wins.
                 if (party.room.value != null) return@collect
 
-                if (!adBreak.dueNow(state.positionMs, state.durationMs)) return@collect
+                if (!adBreak.dueNow(viewModelScope, state.positionMs, state.durationMs)) return@collect
 
                 controller.pause()
 

@@ -79,16 +79,38 @@ final class PointsRepository {
 			return false;
 		}
 
-		$manga = 'manga' === $kind;
-
 		return self::record(
 			$user_id,
 			Points::per_finish( $kind ),
-			$manga ? Points::REASON_CHAPTER : Points::REASON_EPISODE,
+			Points::finish_reason( $kind ),
 			// The key stays the episode's either way: a row is paid for once,
 			// and which shelf it is on does not make it two rows.
 			Points::episode_key( $episode_id ),
 			''
+		);
+	}
+
+	/**
+	 * How many finished episodes and chapters were paid for in the last day.
+	 *
+	 * @param int $user_id User.
+	 */
+	public static function finishes_today( int $user_id ): int {
+		global $wpdb;
+
+		if ( $user_id <= 0 ) {
+			return 0;
+		}
+
+		return (int) $wpdb->get_var(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+				'SELECT COUNT(*) FROM ' . CatalogSchema::points() . ' WHERE user_id = %d AND reason IN (%s, %s, %s) AND created_at >= %s',
+				$user_id,
+				Points::REASON_EPISODE,
+				Points::REASON_CHAPTER,
+				Points::REASON_NOVEL,
+				gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS )
+			)
 		);
 	}
 

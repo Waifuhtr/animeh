@@ -2611,3 +2611,169 @@ describe( 'Similarity — benzer yapımlar', static function (): void {
         same( array(), Similarity::rank( array( 'Aksiyon' ), array( array( 'id' => 'x', 'genres' => '["Aksiyon"]' ) ), 0 ) );
     } );
 } );
+
+describe( 'WatchBudget', static function (): void {
+
+	it( 'yeni bir hesap yarım saatle başlıyor', static function (): void {
+		same( \Animeh\Support\WatchBudget::INITIAL, \Animeh\Support\WatchBudget::refill( 0.0, 0, 1000 ) );
+	} );
+
+	it( 'gerçek zamanla 2.5 katı doluyor ve tavanı aşmıyor', static function (): void {
+		same( 25.0, \Animeh\Support\WatchBudget::refill( 0.0, 1000, 1010 ) );
+		same( \Animeh\Support\WatchBudget::CAP, \Animeh\Support\WatchBudget::refill( 0.0, 1000, 1000 + 86400 * 30 ) );
+	} );
+
+	it( 'geri giden saat bütçeyi eritmiyor', static function (): void {
+		same( 50.0, \Animeh\Support\WatchBudget::refill( 50.0, 2000, 1000 ) );
+	} );
+
+	it( 'bir istekte tüm kataloğu bitirmek mümkün değil', static function (): void {
+		// The attack: claim a whole episode in one report, with a budget
+		// that has only been refilling for ten seconds.
+		$budget = \Animeh\Support\WatchBudget::refill( 0.0, 1000, 1010 );
+		same( 25, \Animeh\Support\WatchBudget::grant( 1440, $budget ) );
+	} );
+
+	it( 'normal bir izleme bildirimi olduğu gibi geçiyor', static function (): void {
+		same( 10, \Animeh\Support\WatchBudget::grant( 10, 600.0 ) );
+		same( 0, \Animeh\Support\WatchBudget::grant( -5, 600.0 ) );
+	} );
+
+	it( 'mangada sayfa sayısını sunucu belirliyor', static function (): void {
+		// The client claims a one-page chapter; the server counted 24.
+		same( 24, \Animeh\Support\WatchBudget::effective_duration( 'manga', 1, 24 ) );
+		same( 900, \Animeh\Support\WatchBudget::effective_duration( 'novel', 5, 900 ) );
+	} );
+
+	it( 'anime bölümü bir dakikadan kısa sayılmıyor', static function (): void {
+		same( 60, \Animeh\Support\WatchBudget::effective_duration( 'anime', 5, 0 ) );
+		same( 1440, \Animeh\Support\WatchBudget::effective_duration( 'anime', 1440, 0 ) );
+		// Unknown stays unknown, so nothing completes against the floor.
+		same( 0, \Animeh\Support\WatchBudget::effective_duration( 'anime', 0, 0 ) );
+	} );
+} );
+
+describe( 'NovelText', static function (): void {
+
+	it( 'satır sonlarını ve fazla boş satırları toparlıyor', static function (): void {
+		same( "Bir\n\nİki", \Animeh\Support\NovelText::clean( "\xEF\xBB\xBFBir  \r\n\r\n\r\n\r\nİki\x07" ) );
+	} );
+
+	it( 'işaretleri ve görselleri kelime saymıyor', static function (): void {
+		$text = "# Birinci Bölüm\n\n**Kalın** bir *cümle* burada.\n\n![kapak](img:12)\n\n***\n\n> Alıntı satırı";
+		same( 8, \Animeh\Support\NovelText::word_count( $text ) );
+	} );
+
+	it( 'okuma süresi dakikada iki yüz kelimeyle ve bir alt sınırla', static function (): void {
+		same( 600, \Animeh\Support\NovelText::reading_seconds( 2000 ) );
+		same( 610, \Animeh\Support\NovelText::reading_seconds( 2000, 2 ) );
+		same( \Animeh\Support\NovelText::MIN_READING_SECONDS, \Animeh\Support\NovelText::reading_seconds( 3 ) );
+	} );
+
+	it( 'görsel kimliklerini sırayla ve bir kez buluyor', static function (): void {
+		same( array( 5, 9 ), \Animeh\Support\NovelText::image_ids( "![](img:5)\n\nmetin\n\n![a](img:9)\n\n![](img:5)\n\n![](file:x.jpg)" ) );
+	} );
+
+	it( 'file: referanslarını img: yapıyor, gönderilmeyeni siliyor', static function (): void {
+		$text = "![Harita](file:harita%201.png)\n\nArada metin.\n\n![](file:yok.jpg)";
+		same( array( 'harita 1.png', 'yok.jpg' ), \Animeh\Support\NovelText::file_names( $text ) );
+		same(
+			"![Harita](img:44)\n\nArada metin.\n\n",
+			\Animeh\Support\NovelText::replace_files( $text, array( 'harita 1.png' => 44 ) )
+		);
+	} );
+
+	it( 'özet işaretsiz ve kısaltılmış', static function (): void {
+		same( 'Başlık Bir iki üç', \Animeh\Support\NovelText::excerpt( "# Başlık\n\n**Bir** iki\n\n![](img:1)\n\nüç" ) );
+		same( 'abc…', \Animeh\Support\NovelText::excerpt( 'abcdef', 3 ) );
+	} );
+} );
+
+describe( 'JikanMapper', static function (): void {
+
+	it( 'light novel roman rafına, manga manga rafına gidiyor', static function (): void {
+		same( 'novel', \Animeh\Support\JikanMapper::kind( 'manga', 'Light Novel' ) );
+		same( 'novel', \Animeh\Support\JikanMapper::kind( 'manga', 'Novel' ) );
+		same( 'manga', \Animeh\Support\JikanMapper::kind( 'manga', 'Manhwa' ) );
+		same( 'anime', \Animeh\Support\JikanMapper::kind( 'anime', 'TV' ) );
+	} );
+
+	it( 'bir light novel kaydını eser satırına çeviriyor', static function (): void {
+		$row = \Animeh\Support\JikanMapper::work(
+			array(
+				'malId'         => 81669,
+				'title'         => 'Overlord',
+				'titleEnglish'  => 'Overlord',
+				'titleSynonyms' => array( 'Over Lord' ),
+				'images'        => array( 'large' => 'https://cdn.myanimelist.net/l.jpg' ),
+				'synopsis'      => ' Yggdrasil… ',
+				'type'          => 'Light Novel',
+				'status'        => 'Publishing',
+				'published'     => array( 'from' => '2012-07-30' ),
+				'authors'       => array( array( 'name' => 'Maruyama, Kugane' ), array( 'name' => 'so-bin' ) ),
+				'genres'        => array( array( 'name' => 'Action' ), array( 'name' => 'Fantasy' ) ),
+				'themes'        => array( array( 'name' => 'Isekai' ) ),
+				'score'         => 8.61,
+				'members'       => 69789,
+			),
+			'manga'
+		);
+
+		same( 'novel', $row['kind'] );
+		same( 'Light Novel', $row['format'] );
+		same( 'airing', $row['status'] );
+		same( 2012, $row['year'] );
+		same( 'Kugane Maruyama, so-bin', $row['author'] );
+		same( array( 'Action', 'Fantasy', 'Isekai' ), $row['genres'] );
+		same( 'https://cdn.myanimelist.net/l.jpg', $row['poster_url'] );
+		same( 'Yggdrasil…', $row['synopsis'] );
+		same( false, $row['adult'] );
+	} );
+
+	it( 'bir anime kaydını süresi ve stüdyosuyla çeviriyor', static function (): void {
+		$row = \Animeh\Support\JikanMapper::work(
+			array(
+				'malId'    => 1,
+				'title'    => 'Cowboy Bebop',
+				'type'     => 'TV',
+				'episodes' => 26,
+				'status'   => 'Finished Airing',
+				'season'   => 'Spring',
+				'year'     => 1998,
+				'duration' => '24 min. per ep.',
+				'studios'  => array( array( 'name' => 'Sunrise' ) ),
+				'rating'   => 'R - 17+ (violence & profanity)',
+				'trailer'  => array( 'url' => 'https://www.youtube.com/watch?v=x' ),
+			),
+			'anime'
+		);
+
+		same( 'anime', $row['kind'] );
+		same( 'TV', $row['format'] );
+		same( 'finished', $row['status'] );
+		same( 'spring', $row['season'] );
+		same( 1440, $row['duration_seconds'] );
+		same( 26, $row['total_episodes'] );
+		same( 'Sunrise', $row['studio'] );
+		same( '', $row['author'] );
+	} );
+
+	it( 'yetişkin içeriği tür ya da derecelendirmeden tanıyor', static function (): void {
+		same( true, \Animeh\Support\JikanMapper::adult( array( 'Hentai' ), '' ) );
+		same( true, \Animeh\Support\JikanMapper::adult( array(), 'Rx - Hentai' ) );
+		same( false, \Animeh\Support\JikanMapper::adult( array( 'Ecchi' ), 'R+ - Mild Nudity' ) );
+	} );
+
+	it( 'süre metinlerini saniyeye çeviriyor', static function (): void {
+		same( 6900, \Animeh\Support\JikanMapper::duration( '1 hr. 55 min.' ) );
+		same( 45, \Animeh\Support\JikanMapper::duration( '45 sec.' ) );
+		same( 0, \Animeh\Support\JikanMapper::duration( 'Unknown' ) );
+	} );
+
+	it( 'durumu üç değerden birine indiriyor', static function (): void {
+		same( 'upcoming', \Animeh\Support\JikanMapper::status( 'Not yet aired' ) );
+		same( 'airing', \Animeh\Support\JikanMapper::status( 'Currently Airing' ) );
+		same( 'finished', \Animeh\Support\JikanMapper::status( 'Finished' ) );
+		same( '', \Animeh\Support\JikanMapper::status( 'On Hiatus' ) );
+	} );
+} );

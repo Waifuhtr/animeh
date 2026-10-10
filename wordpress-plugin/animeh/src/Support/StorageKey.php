@@ -41,6 +41,11 @@ final class StorageKey {
 	public const MANGA_ROOT = 'manga';
 
 	/**
+	 * Root for novels: the pictures inside their chapters.
+	 */
+	public const NOVEL_ROOT = 'roman';
+
+	/**
 	 * Prefix for the plugin's own bookkeeping, kept away from media.
 	 */
 	public const SYSTEM_ROOT = '_animeh';
@@ -209,6 +214,34 @@ final class StorageKey {
 			'%s/%03d.%s',
 			self::chapter_prefix( $slug, $number ),
 			max( 1, $position ),
+			$extension
+		);
+	}
+
+	/**
+	 * Key for a picture inside a novel chapter.
+	 *
+	 * `roman/<novel>/bolum-0003/gorsel-<unique>.jpg`. The unique part is not
+	 * a position: pictures are added one at a time from the editor, deleted
+	 * from the middle, and re-sent by a second import, and a key derived
+	 * from the order would overwrite the picture another chapter still uses.
+	 *
+	 * @param string $slug     Novel slug.
+	 * @param float  $number   Chapter number.
+	 * @param string $unique   Something unique to this picture.
+	 * @param string $filename Original name, for the extension.
+	 */
+	public static function novel_image( string $slug, float $number, string $unique, string $filename ): string {
+		$extension = strtolower( (string) pathinfo( $filename, PATHINFO_EXTENSION ) );
+		$extension = 1 === preg_match( '/^[a-z0-9]{1,5}$/', $extension ) ? $extension : 'jpg';
+		$unique    = preg_replace( '/[^a-z0-9]/', '', strtolower( $unique ) ) ?? '';
+
+		return sprintf(
+			'%s/%s/%s/gorsel-%s.%s',
+			self::NOVEL_ROOT,
+			self::slug( $slug ),
+			substr( self::chapter_prefix( $slug, $number ), strrpos( self::chapter_prefix( $slug, $number ), '/' ) + 1 ),
+			'' === $unique ? '0' : $unique,
 			$extension
 		);
 	}

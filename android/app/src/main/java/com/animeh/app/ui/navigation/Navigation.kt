@@ -54,6 +54,11 @@ object Routes {
     private const val READER_BASE = "read"
     const val READER = "$READER_BASE/{chapterId}"
     fun reader(chapterId: Long) = "$READER_BASE/$chapterId"
+
+    /** The novel reader: text rather than pages. */
+    private const val NOVEL_READER_BASE = "novel"
+    const val NOVEL_READER = "$NOVEL_READER_BASE/{chapterId}"
+    fun novelReader(chapterId: Long) = "$NOVEL_READER_BASE/$chapterId"
     const val LEADERBOARD = "leaderboard"
 
     /* ── AnimehTok ───────────────────────────────────────────────────── */
@@ -128,6 +133,27 @@ object Routes {
     private const val ADMIN_PAGES_BASE = "admin/manga/pages"
     const val ADMIN_CHAPTER_PAGES = "$ADMIN_PAGES_BASE/{chapterId}"
     fun adminChapterPages(chapterId: Long) = "$ADMIN_PAGES_BASE/$chapterId"
+
+    /* ── Novels ───────────────────────────────────────────────────── */
+
+    /** The novel shelf: the same list as anime and manga, asked for novels. */
+    const val ADMIN_NOVEL_LIBRARY = "admin/novel/library"
+
+    private const val ADMIN_NOVEL_CHAPTERS_BASE = "admin/novel/chapters"
+    const val ADMIN_NOVEL_CHAPTERS = "$ADMIN_NOVEL_CHAPTERS_BASE/{workId}"
+    fun adminNovelChapters(workId: Long) = "$ADMIN_NOVEL_CHAPTERS_BASE/$workId"
+
+    /** The chapter editor. Chapter 0 is a new chapter. */
+    private const val ADMIN_NOVEL_EDITOR_BASE = "admin/novel/editor"
+    const val ADMIN_NOVEL_EDITOR = "$ADMIN_NOVEL_EDITOR_BASE/{workId}/{chapterId}"
+    fun adminNovelEditor(workId: Long, chapterId: Long) = "$ADMIN_NOVEL_EDITOR_BASE/$workId/$chapterId"
+
+    /** Importing a book — EPUB, PDF or text — into one novel. */
+    private const val ADMIN_NOVEL_IMPORT_BASE = "admin/novel/import"
+    const val ADMIN_NOVEL_IMPORT = "$ADMIN_NOVEL_IMPORT_BASE/{workId}"
+    fun adminNovelImport(workId: Long) = "$ADMIN_NOVEL_IMPORT_BASE/$workId"
+
+    const val ADMIN_JIKAN = "admin/jikan"
 
     private const val RECOMMEND_BASE = "recommend"
     const val RECOMMEND = "$RECOMMEND_BASE/{workId}"

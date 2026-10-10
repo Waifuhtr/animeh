@@ -1,6 +1,7 @@
 package com.animeh.app.player.ads
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -95,9 +96,26 @@ class AdBreakController @Inject constructor(
 
     private var impressionFired = false
 
+    /** An ad fetched ahead of its break, waiting to be shown. */
+    private var ready: VastAd? = null
+
+    /** The request for [ready], while it is in flight. */
+    private var fetching: Job? = null
+
+    /** Empty answers so far for the break being prepared. */
+    private var attempts = 0
+
+    /** No new request before this [SystemClock.elapsedRealtime]. */
+    private var retryAtMs = 0L
+
     /** Forget the schedule. Call when the episode changes. */
     fun reset() {
         lastPlayed = -1
+        fetching?.cancel()
+        fetching = null
+        ready = null
+        attempts = 0
+        retryAtMs = 0L
         finish()
     }
 
@@ -108,24 +126,70 @@ class AdBreakController @Inject constructor(
      * is asked several times a second and has to be cheap to say no to —
      * which is why the schedule is arithmetic and the plan is a field.
      *
-     * @return true when a break started and the episode should be paused.
+     * Also where the ad is fetched ahead of time — see [AdPrefetch]. A break
+     * starts only with an ad already in hand: pausing the episode to then
+     * find the network had nothing was the "loading for a few seconds and
+     * carrying on" that every break after the first one turned into.
+     *
+     * @param scope the player screen's, so a request in flight dies with it.
+     * @return true when a break should start and the episode be paused.
      */
-    fun dueNow(positionMs: Long, durationMs: Long): Boolean {
+    fun dueNow(scope: CoroutineScope, positionMs: Long, durationMs: Long): Boolean {
         val plan = gate.current ?: return false
 
         if (_state.value != AdBreakState.Idle) return false
 
+        val upcoming = AdPrefetch.upcoming(positionMs, durationMs, plan.intervalMs, plan.preroll, lastPlayed)
+        if (upcoming >= 0 && ready == null && fetching == null && SystemClock.elapsedRealtime() >= retryAtMs) {
+            prefetch(scope, plan, upcoming)
+        }
+
         if (!AdSchedule.isDue(positionMs, durationMs, plan.intervalMs, plan.preroll, lastPlayed)) {
             return false
         }
+
+        // Due, but nothing to show yet: either the request is still out or
+        // the network said no and a retry is scheduled. The episode keeps
+        // playing; the break starts the moment an ad arrives.
+        if (ready == null) return false
 
         lastPlayed = AdSchedule.consume(positionMs, plan.intervalMs, plan.preroll, lastPlayed)
 
         return true
     }
 
+    private fun prefetch(scope: CoroutineScope, plan: AdPlan, index: Int) {
+        fetching = scope.launch {
+            val ad = client.request(plan.tag)
+            fetching = null
+
+            if (ad != null) {
+                ready = ad
+                attempts = 0
+                return@launch
+            }
+
+            attempts++
+            val retry = AdPrefetch.retryAt(SystemClock.elapsedRealtime(), attempts)
+
+            if (retry == null) {
+                // Given up on this one. Marked as played so the next break is
+                // the one prepared for, instead of asking about this one for
+                // the rest of the episode.
+                ClientLog.record("Reklam gelmedi", "ara ${index + 1}: ${attempts} denemede de boş yanıt, atlandı")
+                lastPlayed = maxOf(lastPlayed, index)
+                attempts = 0
+                retryAtMs = 0L
+            } else {
+                ClientLog.record("Reklam gelmedi", "ara ${index + 1}: boş yanıt, ${AdPrefetch.RETRY_GAP_MS / 1000} sn sonra tekrar denenecek")
+                retryAtMs = retry
+            }
+        }
+    }
+
     /**
-     * Fetch and play. Must be called from the main thread, as must [finish].
+     * Play the ad [dueNow] found ready. Must be called from the main thread,
+     * as must [finish].
      *
      * The scope belongs to the caller — the player screen — so that leaving
      * the screen takes the request with it rather than leaving one in flight
@@ -136,8 +200,13 @@ class AdBreakController @Inject constructor(
 
         _state.value = AdBreakState.Loading
 
+        val prepared = ready
+        ready = null
+
         scope.launch {
-            val ad = client.request(plan.tag)
+            // Prepared ahead in every normal case; asked for here only if
+            // something cleared it between the check and the call.
+            val ad = prepared ?: client.request(plan.tag)
 
             if (ad == null) {
                 // No fill, no network, nothing parseable — all the same from

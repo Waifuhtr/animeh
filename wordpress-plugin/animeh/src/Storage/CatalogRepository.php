@@ -186,6 +186,31 @@ final class CatalogRepository {
 	}
 
 	/**
+	 * The work imported from one MyAnimeList entry, on one shelf.
+	 *
+	 * The shelf is part of the question because MyAnimeList numbers anime
+	 * and manga separately: anime 1 and manga 1 are different titles.
+	 *
+	 * @param int    $mal_id MyAnimeList id.
+	 * @param string $kind   Work kind.
+	 * @return array<string, mixed>|null
+	 */
+	public function work_by_mal_id( int $mal_id, string $kind ): ?array {
+		global $wpdb;
+
+		if ( $mal_id <= 0 ) {
+			return null;
+		}
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare( 'SELECT * FROM ' . CatalogSchema::works() . ' WHERE mal_id = %d AND kind = %s LIMIT 1', $mal_id, $kind ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+			ARRAY_A
+		);
+
+		return is_array( $row ) ? $row : null;
+	}
+
+	/**
 	 * A page of works.
 	 *
 	 * @param array<string, mixed> $args search, kind, genre, format, year, season, status, sort, page, per_page, include_unpublished.
@@ -448,9 +473,13 @@ final class CatalogRepository {
 			return $this->db_error( 'animeh_episode_insert_failed' );
 		}
 
+		// Read before ensure_season(): that may insert a season row, and
+		// insert_id would then be the season's id, not the episode's.
+		$id = (int) $wpdb->insert_id;
+
 		$this->ensure_season( $work_id, (int) $row['season_number'] );
 
-		return (int) $wpdb->insert_id;
+		return $id;
 	}
 
 	/**

@@ -23,11 +23,13 @@ use Animeh\Rest\AuthController;
 use Animeh\Rest\CatalogController;
 use Animeh\Rest\CommunityController;
 use Animeh\Rest\FontsController;
+use Animeh\Rest\JikanController;
 use Animeh\Rest\MeController;
 use Animeh\Rest\MigrationController;
 use Animeh\Rest\Permissions;
 use Animeh\Rest\RoomLinkPage;
 use Animeh\Rest\MangaController;
+use Animeh\Rest\NovelController;
 use Animeh\Rest\RewardsController;
 use Animeh\Rest\SocialController;
 use Animeh\Rest\ShortsController;
@@ -90,6 +92,8 @@ final class Plugin {
 				( new AdminController() )->register_routes();
 				( new RewardsController() )->register_routes();
 				( new MangaController() )->register_routes();
+				( new NovelController() )->register_routes();
+				( new JikanController() )->register_routes();
 				( new ShortsController() )->register_routes();
 			}
 		);

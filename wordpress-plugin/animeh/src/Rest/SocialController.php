@@ -862,6 +862,7 @@ final class SocialController {
 		}
 
 		$manga = CatalogSchema::KIND_MANGA === (string) $work['kind'];
+		$novel = CatalogSchema::KIND_NOVEL === (string) $work['kind'];
 		$note  = trim( (string) $request->get_param( 'note' ) );
 
 		$body = '' !== $note
@@ -874,9 +875,11 @@ final class SocialController {
 			)
 			: sprintf(
 				/* translators: 1: sender's display name, 2: title. */
-				$manga
-					? __( '%1$s sana "%2$s" mangasını önerdi.', 'animeh' )
-					: __( '%1$s sana "%2$s" animesini önerdi.', 'animeh' ),
+				$novel
+					? __( '%1$s sana "%2$s" romanını önerdi.', 'animeh' )
+					: ( $manga
+						? __( '%1$s sana "%2$s" mangasını önerdi.', 'animeh' )
+						: __( '%1$s sana "%2$s" animesini önerdi.', 'animeh' ) ),
 				$me->display_name,
 				(string) $work['title']
 			);

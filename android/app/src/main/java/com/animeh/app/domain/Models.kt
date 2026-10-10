@@ -22,7 +22,7 @@ import androidx.compose.runtime.Immutable
 data class Work(
     val id: Long,
     val slug: String,
-    /** "anime" or "manga". */
+    /** "anime", "manga" or "novel". */
     val kind: String = KIND_ANIME,
     val title: String,
     val titleEnglish: String = "",
@@ -66,6 +66,9 @@ data class Work(
      */
     val isManga: Boolean get() = kind == KIND_MANGA
 
+    /** Whether this is a novel: chapters of text, read in the novel reader. */
+    val isNovel: Boolean get() = kind == KIND_NOVEL
+
     val hasScore: Boolean get() = score > 0.0
 }
 
@@ -89,9 +92,22 @@ data class Season(
     val episodeCount: Int = 0,
 )
 
-/** The two things a work can be. */
+/** The three things a work can be. */
 const val KIND_ANIME = "anime"
 const val KIND_MANGA = "manga"
+const val KIND_NOVEL = "novel"
+
+/**
+ * Where tapping an episode or chapter goes, from the kind of its work.
+ *
+ * Every rail, list and history row ends in one of three places — the player,
+ * the manga reader or the novel reader — and this is the one rule for which.
+ */
+fun opensAs(workKind: String, pageCount: Int = 0): String = when {
+    workKind == KIND_NOVEL -> KIND_NOVEL
+    workKind == KIND_MANGA || pageCount > 0 -> KIND_MANGA
+    else -> KIND_ANIME
+}
 
 /**
  * What a work is, within its kind — the value stored in `works.format`.
@@ -121,9 +137,19 @@ val MANGA_FORMATS = listOf(
     "One-shot" to "Tek Bölüm",
 )
 
+/** As [ANIME_FORMATS], for novels. */
+val NOVEL_FORMATS = listOf(
+    "Light Novel" to "Light Novel",
+    "Web Novel" to "Web Novel",
+    "Novel" to "Roman",
+)
+
 /** The formats offered for one kind of work. */
-fun formatsFor(kind: String): List<Pair<String, String>> =
-    if (kind == KIND_MANGA) MANGA_FORMATS else ANIME_FORMATS
+fun formatsFor(kind: String): List<Pair<String, String>> = when (kind) {
+    KIND_MANGA -> MANGA_FORMATS
+    KIND_NOVEL -> NOVEL_FORMATS
+    else -> ANIME_FORMATS
+}
 
 @Immutable
 data class Episode(
@@ -154,16 +180,24 @@ data class Episode(
     val subtitleSourceCount: Int = 0,
     /** Non-zero on a manga chapter. */
     val pageCount: Int = 0,
-    /** "manga" where the row was joined to its work. */
+    /** "manga" or "novel" where the row was joined to its work. */
     val workKind: String = "",
+    /** Non-zero on a novel chapter: how many words it has. */
+    val wordCount: Int = 0,
 ) {
     /** The number as written, falling back to the whole part. */
     val displayNumber: String get() = numberLabel.ifBlank { number.toString() }
 
     val label: String get() = title.ifBlank { "$displayNumber. Bölüm" }
 
-    /** Whether this one opens the reader rather than the player. */
-    val isChapter: Boolean get() = pageCount > 0 || workKind == KIND_MANGA
+    /** Whether this one opens a reader rather than the player. */
+    val isChapter: Boolean get() = opensAs != KIND_ANIME
+
+    /** Which of the three places a tap on this one goes. */
+    val opensAs: String get() = opensAs(workKind, pageCount)
+
+    /** Minutes to read, on a novel chapter; zero where unknown. */
+    val readingMinutes: Int get() = if (durationSeconds > 0) (durationSeconds + 59) / 60 else 0
 }
 
 @Immutable
@@ -244,8 +278,11 @@ data class ContinueItem(
     val thumbnailUrl: String,
     val progress: Progress,
 ) {
-    /** Whether resuming this one opens the reader rather than the player. */
-    val isChapter: Boolean get() = workKind == KIND_MANGA
+    /** Whether resuming this one opens a reader rather than the player. */
+    val isChapter: Boolean get() = workKind == KIND_MANGA || workKind == KIND_NOVEL
+
+    /** Which of the three places resuming this one goes. */
+    val opensAs: String get() = opensAs(workKind, pageCount)
 
     /** The number as it reads: "10.5" for a chapter that is one. */
     val displayNumber: String get() = numberLabel.ifBlank { episodeNumber.toString() }
@@ -258,7 +295,12 @@ data class ContinueItem(
      * the chapter is instead, which is the thing a reader wants to know.
      */
     val subtitle: String
-        get() = if (isChapter) {
+        get() = if (workKind == KIND_NOVEL) {
+            // A novel's progress is reading time; how far through, in percent,
+            // is what a reader recognises.
+            val percent = (progress.fraction * 100).toInt()
+            if (percent > 0) "Bölüm $displayNumber · %$percent okundu" else "Bölüm $displayNumber"
+        } else if (isChapter) {
             if (pageCount > 0) "Bölüm $displayNumber · $pageCount sayfa" else "Bölüm $displayNumber"
         } else {
             "$seasonNumber. Sezon · $episodeNumber. Bölüm"
@@ -273,6 +315,9 @@ data class HomeFeed(
     /** The manga side of the same feed: new chapters, and the newest titles. */
     val latestChapters: List<Episode> = emptyList(),
     val manga: List<Work> = emptyList(),
+    /** And the novel side: new chapters, and the newest novels. */
+    val latestNovelChapters: List<Episode> = emptyList(),
+    val novels: List<Work> = emptyList(),
     val popular: List<Work> = emptyList(),
     val airing: List<Work> = emptyList(),
     val recentlyAdded: List<Work> = emptyList(),
@@ -280,7 +325,7 @@ data class HomeFeed(
     val isEmpty: Boolean
         get() = hero.isEmpty() && popular.isEmpty() && recentlyAdded.isEmpty() &&
             airing.isEmpty() && latestEpisodes.isEmpty() && latestChapters.isEmpty() &&
-            manga.isEmpty()
+            manga.isEmpty() && latestNovelChapters.isEmpty() && novels.isEmpty()
 }
 
 @Immutable

@@ -15,6 +15,7 @@ declare( strict_types = 1 );
 
 namespace Animeh\Storage;
 
+use Animeh\Support\WatchBudget;
 use Animeh\Support\WatchProgress;
 
 /**
@@ -40,6 +41,7 @@ final class UserDataRepository {
 		$watched  = max( 0, $watched );
 
 		$existing = $this->progress( $user_id, $episode_id );
+		$kind     = self::kind_of_episode( $episode_id );
 
 		// Zero means "the file has not said how long it is yet", never "zero
 		// seconds long", so a stored length stands. A reported length always
@@ -51,12 +53,22 @@ final class UserDataRepository {
 			$duration = (int) $existing['duration_seconds'];
 		}
 
+		// The client's length is believed only where the server cannot do
+		// better: a chapter's page count and a novel chapter's reading time
+		// are counted here, and an anime episode is never shorter than a
+		// minute. See WatchBudget for why.
+		$duration = WatchBudget::effective_duration( $kind, $duration, self::known_length( $kind, $episode_id ) );
+
 		// Only ever grows, so a report that arrives out of order, or a fresh
 		// session that starts its own count at zero, cannot take away time
 		// already earned.
-		if ( null !== $existing ) {
-			$watched = max( $watched, (int) $existing['watched_seconds'] );
-		}
+		$before = null !== $existing ? (int) $existing['watched_seconds'] : 0;
+		$target = $duration > 0 ? min( $watched, $duration ) : $watched;
+
+		// What the report adds is paid for out of the account's budget, which
+		// refills with real time. A report claiming more than could have been
+		// played since the last one is credited only what fits.
+		$watched = $before + $this->spend_budget( $user_id, max( 0, $target - $before ) );
 
 		// Never more than the episode is long: a client that miscounts, or one
 		// reporting a rewatch, must not inflate the profile's total.
@@ -104,11 +116,82 @@ final class UserDataRepository {
 		// unique key on the award, which is what makes two devices reporting
 		// the same finish at the same instant pay once.
 		$was_complete = null !== $existing && 1 === (int) $existing['completed'];
-		if ( $stored && 1 === $completed && ! $was_complete ) {
-			PointsRepository::award_episode( $user_id, $episode_id, self::kind_of_episode( $episode_id ) );
+		if ( $stored && 1 === $completed && ! $was_complete && PointsRepository::finishes_today( $user_id ) < WatchBudget::DAILY_PAID_FINISHES ) {
+			PointsRepository::award_episode( $user_id, $episode_id, $kind );
 		}
 
 		return $stored;
+	}
+
+	/**
+	 * User meta holding the watch budget: `['b' => seconds, 't' => unix]`.
+	 */
+	private const BUDGET_META = 'animeh_watch_budget';
+
+	/**
+	 * Take up to `$claimed` seconds out of the user's budget.
+	 *
+	 * Read, refilled, spent and written back in one go. Two reports racing
+	 * each other can both read the same balance — the cost of that is one
+	 * report's worth of extra credit, which is not worth a lock on a write
+	 * that happens every few seconds for every viewer.
+	 *
+	 * @param int $user_id User.
+	 * @param int $claimed Seconds the report adds.
+	 * @return int Seconds granted.
+	 */
+	private function spend_budget( int $user_id, int $claimed ): int {
+		$now    = time();
+		$stored = get_user_meta( $user_id, self::BUDGET_META, true );
+		$stored = is_array( $stored ) ? $stored : array();
+
+		$budget  = WatchBudget::refill( (float) ( $stored['b'] ?? 0 ), (int) ( $stored['t'] ?? 0 ), $now );
+		$granted = WatchBudget::grant( $claimed, $budget );
+
+		update_user_meta(
+			$user_id,
+			self::BUDGET_META,
+			array(
+				'b' => $budget - $granted,
+				't' => $now,
+			)
+		);
+
+		return $granted;
+	}
+
+	/**
+	 * What the server itself knows about an item's length.
+	 *
+	 * A chapter's pages, counted; a novel chapter's reading time, worked out
+	 * when its text was saved. Zero for an anime episode, whose length only
+	 * the player really knows.
+	 *
+	 * @param string $kind       Work kind.
+	 * @param int    $episode_id Episode or chapter.
+	 */
+	private static function known_length( string $kind, int $episode_id ): int {
+		global $wpdb;
+
+		if ( CatalogSchema::KIND_MANGA === $kind ) {
+			return (int) $wpdb->get_var(
+				$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+					'SELECT COUNT(*) FROM ' . CatalogSchema::sources() . " WHERE episode_id = %d AND kind = 'page'",
+					$episode_id
+				)
+			);
+		}
+
+		if ( CatalogSchema::KIND_NOVEL === $kind ) {
+			return (int) $wpdb->get_var(
+				$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+					'SELECT duration_seconds FROM ' . CatalogSchema::episodes() . ' WHERE id = %d',
+					$episode_id
+				)
+			);
+		}
+
+		return 0;
 	}
 
 	/**
@@ -171,9 +254,10 @@ final class UserDataRepository {
 		$history  = CatalogSchema::history();
 		$episodes = CatalogSchema::episodes();
 		$works    = CatalogSchema::works();
-
-		$resumable   = self::resumable_sql( '' );
-		$h_resumable = self::resumable_sql( 'h.' );
+		// Was missing: the page-count subquery below read an undefined
+		// variable, the statement came out as `FROM  sp`, MySQL refused it,
+		// and the history list was always empty.
+		$sources  = CatalogSchema::sources();
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
@@ -540,6 +624,22 @@ final class UserDataRepository {
 			ARRAY_A
 		);
 
+		$novel_row = $wpdb->get_row(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+				"SELECT
+					COUNT(*) AS chapters_started,
+					SUM(h.completed) AS chapters_completed,
+					SUM(h.watched_seconds) AS seconds_read,
+					COUNT(DISTINCT h.work_id) AS works_started
+				 FROM {$history} h
+				 INNER JOIN {$works_table} w ON w.id = h.work_id
+				 WHERE h.user_id = %d AND w.kind = %s",
+				$user_id,
+				CatalogSchema::KIND_NOVEL
+			),
+			ARRAY_A
+		);
+
 		$favorites = (int) $wpdb->get_var(
 			$wpdb->prepare( "SELECT COUNT(*) FROM {$library} WHERE user_id = %d AND list = 'favorite'", $user_id ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 		);
@@ -589,6 +689,15 @@ final class UserDataRepository {
 				'pages_read'         => (int) ( $manga_row['pages_read'] ?? 0 ),
 				'works_started'      => (int) ( $manga_row['works_started'] ?? 0 ),
 				'works_completed'    => $finished( CatalogSchema::KIND_MANGA ),
+			),
+			// A novel chapter's "seconds" are reading time, so they add up to
+			// something meaningful here, unlike a manga's pages.
+			'novel'              => array(
+				'chapters_started'   => (int) ( $novel_row['chapters_started'] ?? 0 ),
+				'chapters_completed' => (int) ( $novel_row['chapters_completed'] ?? 0 ),
+				'seconds_read'       => (int) ( $novel_row['seconds_read'] ?? 0 ),
+				'works_started'      => (int) ( $novel_row['works_started'] ?? 0 ),
+				'works_completed'    => $finished( CatalogSchema::KIND_NOVEL ),
 			),
 		);
 	}

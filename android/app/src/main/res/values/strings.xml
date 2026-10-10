@@ -431,6 +431,9 @@
     <string name="profile_genres">İzlediği Türler</string>
     <string name="profile_recent">Son izledikleri</string>
     <string name="profile_recent_manga">Son okudukları</string>
+    <string name="profile_novel_chapters_read">Roman bölümü</string>
+    <string name="profile_novel_hours">Saat okuma</string>
+    <string name="profile_novel_completed">Biten roman</string>
     <string name="profile_reviews">Eleştirileri</string>
     <string name="profile_no_reviews">Henüz eleştiri yazmamış.</string>
     <string name="profile_private">Bu profil gizli.</string>
@@ -443,9 +446,15 @@
     <!-- Manga -->
     <string name="home_new_chapters">Yeni Manga Bölümleri</string>
     <string name="home_manga">Manga</string>
+    <string name="home_new_novel_chapters">Yeni Roman Bölümleri</string>
+    <string name="home_novels">Romanlar</string>
     <string name="nav_home_anime">Anime</string>
     <string name="manga">Manga</string>
+    <string name="novel">Roman</string>
     <string name="admin_manga">Manga</string>
+    <string name="admin_novel">Romanlar</string>
+    <string name="admin_novel_library">Roman kütüphanesi</string>
+    <string name="admin_jikan">MyAnimeList (Jikan) içe aktar</string>
     <string name="admin_manga_library">Manga Kütüphanesi</string>
     <string name="admin_manga_sources">Manga Kaynakları</string>
     <string name="admin_manga_bridge">Manga Sitesi Köprüsü</string>

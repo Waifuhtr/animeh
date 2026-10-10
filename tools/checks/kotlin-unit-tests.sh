@@ -101,14 +101,24 @@ DEPS="$(jar 'kotlin-stdlib-*.jar'):$(jar 'annotations-*.jar'):$(jar 'junit-4*.ja
 SOURCES=(
   "android/app/src/main/java/com/animeh/app/player/ads/Vast.kt"
   "android/app/src/main/java/com/animeh/app/player/ads/AdSchedule.kt"
+  "android/app/src/main/java/com/animeh/app/player/ads/AdPrefetch.kt"
+  "android/app/src/main/java/com/animeh/app/novel/NovelMarkup.kt"
+  "android/app/src/main/java/com/animeh/app/novel/EpubParser.kt"
+  "android/app/src/main/java/com/animeh/app/novel/TextImporter.kt"
 )
 TESTS=(
   "android/app/src/test/java/com/animeh/app/player/ads/VastParserTest.kt"
   "android/app/src/test/java/com/animeh/app/player/ads/AdScheduleTest.kt"
+  "android/app/src/test/java/com/animeh/app/player/ads/AdPrefetchTest.kt"
+  "android/app/src/test/java/com/animeh/app/novel/NovelMarkupTest.kt"
+  "android/app/src/test/java/com/animeh/app/novel/EpubParserTest.kt"
 )
 CLASSES=(
   "com.animeh.app.player.ads.VastParserTest"
   "com.animeh.app.player.ads.AdScheduleTest"
+  "com.animeh.app.player.ads.AdPrefetchTest"
+  "com.animeh.app.novel.NovelMarkupTest"
+  "com.animeh.app.novel.EpubParserTest"
 )
 
 FILES=()

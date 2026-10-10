@@ -1,5 +1,6 @@
 package com.animeh.app.data.remote
 
+import com.animeh.app.data.local.LocalAccountData
 import com.animeh.app.data.prefs.SessionStore
 import com.animeh.app.data.remote.dto.RefreshRequest
 import kotlinx.coroutines.runBlocking
@@ -35,6 +36,7 @@ import javax.inject.Singleton
 class TokenAuthenticator @Inject constructor(
     private val sessionStore: SessionStore,
     private val refreshApi: Provider<PublicApi>,
+    private val localData: Provider<LocalAccountData>,
 ) : Authenticator {
 
     private val mutex = Mutex()
@@ -59,7 +61,7 @@ class TokenAuthenticator @Inject constructor(
                 }
 
                 val refreshToken = sessionStore.refreshToken() ?: run {
-                    sessionStore.clear()
+                    endSession()
                     return@withLock null
                 }
 
@@ -72,11 +74,20 @@ class TokenAuthenticator @Inject constructor(
                     return@withLock null
                 }
 
+                if (!refreshed.isSuccessful && refreshed.code() !in REFUSED) {
+                    // A 500, a 503 during a deploy, a 429 from a busy host:
+                    // the server failed to answer, it did not say no. Ending
+                    // the session here signed everybody out every time the
+                    // backend hiccupped. The request fails and the next one
+                    // tries again with the same refresh token.
+                    return@withLock null
+                }
+
                 val body = refreshed.body()
                 if (!refreshed.isSuccessful || body == null || body.accessToken.isBlank()) {
                     // The server refused the refresh token: the session really
                     // is over.
-                    sessionStore.clear()
+                    endSession()
                     return@withLock null
                 }
 
@@ -87,6 +98,19 @@ class TokenAuthenticator @Inject constructor(
                     .build()
             }
         }
+    }
+
+    /**
+     * The session is over: drop the tokens and the account's local rows.
+     *
+     * The rows go too, exactly as on an explicit sign-out. A session that
+     * ended by itself — revoked from another device, refused on refresh —
+     * otherwise left its history behind for whoever signed in next, and
+     * pushed its unsynced progress under their account.
+     */
+    private suspend fun endSession() {
+        sessionStore.clear()
+        runCatching { localData.get().wipe() }
     }
 
     private fun responseCount(response: Response): Int {
@@ -101,5 +125,11 @@ class TokenAuthenticator @Inject constructor(
 
     private companion object {
         const val MAX_RETRIES = 2
+
+        /**
+         * Answers that mean "this refresh token is no good". Anything else
+         * that is not a success is the server failing, not refusing.
+         */
+        val REFUSED = setOf(400, 401, 403)
     }
 }

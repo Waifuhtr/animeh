@@ -133,7 +133,7 @@ final class CatalogController {
 					'kind' => array(
 						'type'    => 'string',
 						'default' => CatalogSchema::KIND_ANIME,
-						'enum'    => array( CatalogSchema::KIND_ANIME, CatalogSchema::KIND_MANGA ),
+						'enum'    => array( CatalogSchema::KIND_ANIME, CatalogSchema::KIND_MANGA, CatalogSchema::KIND_NOVEL ),
 					),
 				),
 			)
@@ -304,10 +304,20 @@ final class CatalogController {
 			? $this->progress_map( get_current_user_id(), $episodes )
 			: array();
 
+		// A novel's chapter list says how long each chapter is to read, which
+		// is the one fact a reader picks a chapter by.
+		$novel = CatalogSchema::KIND_NOVEL === (string) $work['kind'];
+		$words = $novel ? ( new \Animeh\Storage\NovelRepository() )->word_counts( array_column( $episodes, 'id' ) ) : array();
+
 		$items = array();
 		foreach ( $episodes as $episode ) {
 			$item = self::episode_payload( $episode );
 			$id   = (int) $episode['id'];
+
+			if ( $novel ) {
+				$item['word_count'] = $words[ $id ] ?? 0;
+				$item['work_kind']  = CatalogSchema::KIND_NOVEL;
+			}
 
 			if ( isset( $progress[ $id ] ) ) {
 				$item['progress'] = array(
@@ -355,6 +365,15 @@ final class CatalogController {
 			'manga'           => array_map(
 				array( self::class, 'work_payload' ),
 				$repo->works( array( 'kind' => CatalogSchema::KIND_MANGA, 'sort' => 'recent', 'per_page' => self::HOME_MANGA ) )['items']
+			),
+			// And the third shelf, the same two rails again.
+			'latest_novel_chapters' => array_map(
+				array( self::class, 'latest_episode_payload' ),
+				$repo->latest_episodes( self::HOME_EPISODES, CatalogSchema::KIND_NOVEL )
+			),
+			'novels'          => array_map(
+				array( self::class, 'work_payload' ),
+				$repo->works( array( 'kind' => CatalogSchema::KIND_NOVEL, 'sort' => 'recent', 'per_page' => self::HOME_MANGA ) )['items']
 			),
 			'continue'        => array(),
 		);
@@ -778,7 +797,7 @@ final class CatalogController {
 			'kind'      => array(
 				'type'    => 'string',
 				'default' => CatalogSchema::KIND_ANIME,
-				'enum'    => array( CatalogSchema::KIND_ANIME, CatalogSchema::KIND_MANGA ),
+				'enum'    => array( CatalogSchema::KIND_ANIME, CatalogSchema::KIND_MANGA, CatalogSchema::KIND_NOVEL ),
 			),
 			'genre'     => array( 'type' => 'string', 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ),
 			// TV / Movie / OVA / ONA / Special, or a manga's own kind.

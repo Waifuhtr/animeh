@@ -216,6 +216,10 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.common)
 
+    // Importing a novel from a PDF: its words and its pictures, on the
+    // phone, so the result can be read and corrected before it is sent.
+    implementation(libs.pdfbox.android)
+
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     debugImplementation(libs.androidx.compose.ui.tooling)

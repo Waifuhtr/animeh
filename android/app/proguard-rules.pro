@@ -34,3 +34,10 @@
 # Media3 loads renderers and extractors by name.
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
+
+# pdfbox-android loads fonts, filters and its glyph list by name, and refers to
+# optional JPEG 2000 support that is not on the classpath.
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }
+-dontwarn com.gemalto.jp2.**
+-dontwarn com.tom_roush.pdfbox.**

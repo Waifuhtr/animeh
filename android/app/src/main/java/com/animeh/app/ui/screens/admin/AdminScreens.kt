@@ -37,6 +37,7 @@ import com.animeh.app.data.remote.dto.AdminEpisodeRequest
 import com.animeh.app.data.remote.dto.AdminWorkRequest
 import com.animeh.app.domain.KIND_ANIME
 import com.animeh.app.domain.KIND_MANGA
+import com.animeh.app.domain.KIND_NOVEL
 import com.animeh.app.domain.formatsFor
 import com.animeh.app.ui.components.EmptyState
 import com.animeh.app.ui.components.ErrorState
@@ -220,11 +221,18 @@ fun AdminWorksScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val manga = kind == KIND_MANGA
+    val novel = kind == KIND_NOVEL
 
     LaunchedEffect(kind) { viewModel.setKind(kind) }
 
     AdminScaffold(
-        title = stringResource(if (manga) R.string.admin_manga else R.string.admin_anime),
+        title = stringResource(
+            when {
+                novel -> R.string.admin_novel
+                manga -> R.string.admin_manga
+                else -> R.string.admin_anime
+            }
+        ),
         onBack = onBack,
         actions = {
             IconButton(onClick = onImport) {
@@ -251,8 +259,12 @@ fun AdminWorksScreen(
                 }
                 is UiState.Error -> ErrorState(current.error, onRetry = viewModel::load)
                 is UiState.Empty -> EmptyState(
-                    if (manga) "Henüz manga eklenmemiş." else "Henüz anime eklenmemiş.",
-                    if (manga) Icons.Filled.MenuBook else Icons.Filled.MovieFilter,
+                    when {
+                        novel -> "Henüz roman eklenmemiş."
+                        manga -> "Henüz manga eklenmemiş."
+                        else -> "Henüz anime eklenmemiş."
+                    },
+                    if (manga || novel) Icons.Filled.MenuBook else Icons.Filled.MovieFilter,
                 )
                 is UiState.Success -> LazyColumn {
                     items(current.data, key = { it.id }) { work ->
@@ -368,8 +380,8 @@ fun AdminWorkEditScreen(
             }
             // A studio makes an anime and a person makes a manga; asking for
             // the wrong one is how a field ends up holding a lie.
-            if (form.kind == KIND_MANGA) {
-                Field("Yazar / çizer", form.author.orEmpty()) { value ->
+            if (form.kind == KIND_MANGA || form.kind == KIND_NOVEL) {
+                Field(if (form.kind == KIND_NOVEL) "Yazar" else "Yazar / çizer", form.author.orEmpty()) { value ->
                     viewModel.update { it.copy(author = value) }
                 }
             } else {
@@ -474,7 +486,11 @@ private fun FormatPicker(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            if (kind == KIND_MANGA) "Tür (manga)" else "Tür (anime)",
+            when (kind) {
+                KIND_MANGA -> "Tür (manga)"
+                KIND_NOVEL -> "Tür (roman)"
+                else -> "Tür (anime)"
+            },
             style = MaterialTheme.typography.labelLarge,
             color = TextSecondary,
         )
@@ -630,6 +646,10 @@ private val SECTIONS = listOf(
     Triple(Routes.ADMIN_MANGA_LIBRARY, R.string.admin_manga_library, Icons.Filled.MenuBook),
     // And where they come from: the bridge, the copy run and the two sources.
     Triple(Routes.ADMIN_MANGA, R.string.admin_manga_sources, Icons.Filled.CloudSync),
+    // Novels: the shelf, its chapters, and the editor and importers behind them.
+    Triple(Routes.ADMIN_NOVEL_LIBRARY, R.string.admin_novel_library, Icons.Filled.AutoStories),
+    // MyAnimeList, for all three shelves — the only source with novels in it.
+    Triple(Routes.ADMIN_JIKAN, R.string.admin_jikan, Icons.Filled.TravelExplore),
     // AnimehTok is a shelf anyone can upload to, so a moderator has to be able
     // to take something off it.
     Triple(Routes.ADMIN_SHORTS, R.string.admin_shorts, Icons.Filled.MovieFilter),
@@ -659,6 +679,8 @@ private val MODERATOR_SECTIONS = setOf(
     Routes.ADMIN_WORKS,
     Routes.ADMIN_SHORTS,
     Routes.ADMIN_MANGA_LIBRARY,
+    Routes.ADMIN_NOVEL_LIBRARY,
+    Routes.ADMIN_JIKAN,
     Routes.ADMIN_TENRAI,
     Routes.ADMIN_TMDB,
     Routes.ADMIN_MANGA,

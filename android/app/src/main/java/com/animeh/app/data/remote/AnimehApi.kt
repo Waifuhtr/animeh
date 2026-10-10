@@ -249,6 +249,10 @@ interface UserApi {
     @GET("chapters/{id}/pages")
     suspend fun chapterPages(@Path("id") chapterId: Long): Response<ChapterPagesDto>
 
+    /** A novel chapter: its text, and an address for each picture in it. */
+    @GET("chapters/{id}/text")
+    suspend fun chapterText(@Path("id") chapterId: Long): Response<ChapterTextDto>
+
     @POST("works/{id}/reviews")
     suspend fun saveReview(
         @Path("id") workId: Long,
@@ -705,6 +709,67 @@ interface AdminApi {
 
     @POST("admin/manga/gallery")
     suspend fun saveGallerySource(@Body body: GallerySourceRequest): Response<GallerySourceDto>
+
+    /* ── Novels ──────────────────────────────────────────────────────── */
+
+    @GET("admin/novel/works/{id}/chapters")
+    suspend fun adminNovelChapters(@Path("id") workId: Long): Response<AdminChaptersDto>
+
+    @GET("admin/novel/chapters/{id}")
+    suspend fun adminNovelChapter(@Path("id") chapterId: Long): Response<AdminNovelChapterDto>
+
+    /** From the editor: text only, pictures already stored. */
+    @POST("admin/novel/works/{id}/chapters")
+    suspend fun saveNovelChapter(
+        @Path("id") workId: Long,
+        @Body body: NovelChapterRequest,
+    ): Response<NovelChapterSaveDto>
+
+    /**
+     * From an import: the text, and every picture it names as `file:<name>`
+     * attached as a part called by that name.
+     */
+    @Multipart
+    @POST("admin/novel/works/{id}/chapters")
+    suspend fun importNovelChapter(
+        @Path("id") workId: Long,
+        @Part files: List<MultipartBody.Part>,
+        @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,
+    ): Response<NovelChapterSaveDto>
+
+    @PATCH("admin/novel/chapters/{id}")
+    suspend fun publishNovelChapter(
+        @Path("id") chapterId: Long,
+        @Body body: NovelPublishRequest,
+    ): Response<NovelChapterSaveDto>
+
+    @DELETE("admin/novel/chapters/{id}")
+    suspend fun deleteNovelChapter(@Path("id") chapterId: Long): Response<OkDto>
+
+    @Multipart
+    @POST("admin/novel/chapters/{id}/images")
+    suspend fun uploadNovelImage(
+        @Path("id") chapterId: Long,
+        @Part file: MultipartBody.Part,
+    ): Response<NovelImageUploadDto>
+
+    /* ── Jikan (MyAnimeList) ─────────────────────────────────────────── */
+
+    @GET("admin/jikan/search")
+    suspend fun jikanSearch(
+        @Query("q") query: String,
+        @Query("kind") kind: String,
+        @Query("page") page: Int = 1,
+    ): Response<JikanSearchDto>
+
+    @POST("admin/jikan/import")
+    suspend fun jikanImport(@Body body: JikanImportRequest): Response<JikanImportDto>
+
+    @GET("admin/jikan/settings")
+    suspend fun jikanSettings(): Response<JikanSettingsDto>
+
+    @POST("admin/jikan/settings")
+    suspend fun saveJikanSettings(@Body body: JikanSettingsRequest): Response<JikanSettingsDto>
 
     @POST("admin/users/{id}/points")
     suspend fun grantPoints(

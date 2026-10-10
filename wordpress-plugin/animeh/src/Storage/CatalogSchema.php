@@ -27,7 +27,7 @@ final class CatalogSchema {
 	/**
 	 * Bumped whenever a table definition changes.
 	 */
-	public const VERSION = '10';
+	public const VERSION = '11';
 
 	/**
 	 * Option holding the installed catalog version.
@@ -43,6 +43,11 @@ final class CatalogSchema {
 	 * Manga, reserved for the reader in a later phase.
 	 */
 	public const KIND_MANGA = 'manga';
+
+	/**
+	 * A novel: chapters are text, read in the novel reader.
+	 */
+	public const KIND_NOVEL = 'novel';
 
 	/**
 	 * Works: one row per anime (later, per manga).
@@ -234,6 +239,14 @@ final class CatalogSchema {
 	}
 
 	/**
+	 * The text of each novel chapter.
+	 */
+	public static function chapter_texts(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_chapter_texts';
+	}
+
+	/**
 	 * Every catalog table, unprefixed — the snapshot reads this list.
 	 *
 	 * @return string[]
@@ -244,6 +257,9 @@ final class CatalogSchema {
 			'animeh_seasons',
 			'animeh_episodes',
 			'animeh_sources',
+			// A novel chapter's words are the chapter: without them the row
+			// is a title and nothing to read.
+			'animeh_chapter_texts',
 			'animeh_history',
 			'animeh_library',
 			'animeh_announcements',
@@ -392,6 +408,22 @@ final class CatalogSchema {
 			PRIMARY KEY  (id),
 			KEY episode_kind (episode_id,kind),
 			KEY work_kind (work_id,kind)
+		) {$charset};";
+
+		// A novel chapter's text, one row per chapter. Its own table rather
+		// than a column on `episodes`: every episode list in the plugin
+		// selects `*`, and a longtext there would drag whole chapters through
+		// every catalogue query. The pictures in the text are `sources` rows
+		// with kind = image, referenced from the text as `img:<id>`.
+		$chapter_texts = 'CREATE TABLE ' . self::chapter_texts() . " (
+			episode_id bigint(20) unsigned NOT NULL,
+			work_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			body longtext NOT NULL,
+			word_count int(10) unsigned NOT NULL DEFAULT 0,
+			source varchar(16) NOT NULL DEFAULT '',
+			updated_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			PRIMARY KEY  (episode_id),
+			KEY work_id (work_id)
 		) {$charset};";
 
 		// One row per user per episode. The unique key is what makes the
@@ -677,6 +709,7 @@ final class CatalogSchema {
 			$seasons,
 			$episodes,
 			$sources,
+			$chapter_texts,
 			$history,
 			$library,
 			$tokens,
@@ -842,6 +875,7 @@ final class CatalogSchema {
 			self::library(),
 			self::history(),
 			self::sources(),
+			self::chapter_texts(),
 			self::episodes(),
 			self::seasons(),
 			self::works(),

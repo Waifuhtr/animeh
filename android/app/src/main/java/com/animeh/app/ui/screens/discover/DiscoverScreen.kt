@@ -84,6 +84,7 @@ import com.animeh.app.R
 import com.animeh.app.core.UiState
 import com.animeh.app.domain.KIND_ANIME
 import com.animeh.app.domain.KIND_MANGA
+import com.animeh.app.domain.KIND_NOVEL
 import com.animeh.app.domain.Work
 import com.animeh.app.domain.formatsFor
 import com.animeh.app.ui.components.EmptyState
@@ -165,7 +166,9 @@ fun DiscoverScreen(
         if (shouldLoadMore) viewModel.loadMore()
     }
 
-    val manga = filters.kind == KIND_MANGA
+    // "Read rather than watched": manga and novels share the filters an
+    // anime's broadcast season does not apply to.
+    val manga = filters.kind != KIND_ANIME
     val columns = if (asList) 1 else 3
 
     LazyVerticalGrid(
@@ -380,7 +383,11 @@ private fun SearchRow(
 @Composable
 private fun KindTabs(kind: String, onKind: (String) -> Unit) {
     TabRow(
-        selectedTabIndex = if (kind == KIND_MANGA) 1 else 0,
+        selectedTabIndex = when (kind) {
+            KIND_MANGA -> 1
+            KIND_NOVEL -> 2
+            else -> 0
+        },
         containerColor = Color.Transparent,
         divider = { HorizontalDivider(color = Color.White.copy(alpha = 0.06f)) },
     ) {
@@ -393,6 +400,11 @@ private fun KindTabs(kind: String, onKind: (String) -> Unit) {
             selected = kind == KIND_MANGA,
             onClick = { onKind(KIND_MANGA) },
             text = { Text(stringResource(R.string.manga)) },
+        )
+        Tab(
+            selected = kind == KIND_NOVEL,
+            onClick = { onKind(KIND_NOVEL) },
+            text = { Text(stringResource(R.string.novel)) },
         )
     }
 }

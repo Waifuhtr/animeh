@@ -35,6 +35,7 @@ import com.animeh.app.core.UiState
 import com.animeh.app.data.repository.label
 import com.animeh.app.domain.KIND_ANIME
 import com.animeh.app.domain.KIND_MANGA
+import com.animeh.app.domain.KIND_NOVEL
 import com.animeh.app.domain.Work
 import com.animeh.app.ui.components.*
 import com.animeh.app.ui.theme.StatusWarning
@@ -60,7 +61,7 @@ fun HomeScreen(
      * The flag says which screen: a chapter goes to the reader and an
      * episode to the player, and only the row itself knows which it is.
      */
-    onEpisodeClick: (id: Long, isChapter: Boolean) -> Unit,
+    onEpisodeClick: (id: Long, kind: String) -> Unit,
     onSeeAll: () -> Unit,
     /** "Tümü" on a rail that belongs to one shelf: opens Discover on it. */
     onSeeAllOf: (kind: String) -> Unit = { onSeeAll() },
@@ -90,6 +91,7 @@ fun HomeScreen(
             // Cut once rather than on every recomposition of the list body.
             val newEpisodes = remember(feed.latestEpisodes) { feed.latestEpisodes.take(NEW_EPISODE_ROWS) }
             val newChapters = remember(feed.latestChapters) { feed.latestChapters.take(NEW_EPISODE_ROWS) }
+            val newNovelChapters = remember(feed.latestNovelChapters) { feed.latestNovelChapters.take(NEW_EPISODE_ROWS) }
 
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 24.dp),
@@ -129,7 +131,7 @@ fun HomeScreen(
                                 key = { it.episodeId },
                                 contentType = { "continue" },
                             ) { item ->
-                                ContinueCard(item = item, onClick = { onEpisodeClick(item.episodeId, item.isChapter) })
+                                ContinueCard(item = item, onClick = { onEpisodeClick(item.episodeId, item.opensAs) })
                             }
                         }
                     }
@@ -147,7 +149,7 @@ fun HomeScreen(
                         key = { "ep-${it.id}" },
                         contentType = { "episode" },
                     ) { episode ->
-                        EpisodeRowCard(episode = episode, onClick = { onEpisodeClick(episode.id, episode.isChapter) })
+                        EpisodeRowCard(episode = episode, onClick = { onEpisodeClick(episode.id, episode.opensAs) })
                     }
                 }
 
@@ -166,7 +168,7 @@ fun HomeScreen(
                         key = { "ch-${it.id}" },
                         contentType = { "episode" },
                     ) { chapter ->
-                        EpisodeRowCard(episode = chapter, onClick = { onEpisodeClick(chapter.id, true) })
+                        EpisodeRowCard(episode = chapter, onClick = { onEpisodeClick(chapter.id, KIND_MANGA) })
                     }
                 }
 
@@ -178,6 +180,33 @@ fun HomeScreen(
                         )
                     }
                     item(contentType = "work-rail") { WorkRail(feed.manga, onWorkClick) }
+                }
+
+                // The third shelf, in the same two rails as the manga's.
+                if (newNovelChapters.isNotEmpty()) {
+                    item(contentType = "header") {
+                        SectionHeader(
+                            stringResource(R.string.home_new_novel_chapters),
+                            onSeeAll = { onSeeAllOf(KIND_NOVEL) },
+                        )
+                    }
+                    items(
+                        items = newNovelChapters,
+                        key = { "nv-${it.id}" },
+                        contentType = { "episode" },
+                    ) { chapter ->
+                        EpisodeRowCard(episode = chapter, onClick = { onEpisodeClick(chapter.id, KIND_NOVEL) })
+                    }
+                }
+
+                if (feed.novels.isNotEmpty()) {
+                    item(contentType = "header") {
+                        SectionHeader(
+                            stringResource(R.string.home_novels),
+                            onSeeAll = { onSeeAllOf(KIND_NOVEL) },
+                        )
+                    }
+                    item(contentType = "work-rail") { WorkRail(feed.novels, onWorkClick) }
                 }
 
                 if (feed.popular.isNotEmpty()) {

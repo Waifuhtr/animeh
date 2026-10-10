@@ -31,6 +31,12 @@ import com.animeh.app.data.prefs.isModerator
 import com.animeh.app.data.prefs.user
 import com.animeh.app.domain.KIND_ANIME
 import com.animeh.app.domain.KIND_MANGA
+import com.animeh.app.domain.KIND_NOVEL
+import com.animeh.app.novel.NovelReaderScreen
+import com.animeh.app.ui.screens.admin.AdminJikanScreen
+import com.animeh.app.ui.screens.admin.AdminNovelChaptersScreen
+import com.animeh.app.ui.screens.admin.AdminNovelEditorScreen
+import com.animeh.app.ui.screens.admin.AdminNovelImportScreen
 import com.animeh.app.player.ui.PlayerActivity
 import com.animeh.app.reader.ReaderScreen
 import com.animeh.app.ui.screens.admin.*
@@ -176,11 +182,16 @@ fun AnimehApp(
             context.startActivity(PlayerActivity.intent(context, episodeId))
         }
 
-        // A chapter is read and an episode is played. Which one a row is comes
-        // from the row itself — the server sends the work's kind alongside
-        // every episode and every history entry, so no screen has to guess.
-        val openEpisode: (Long, Boolean) -> Unit = { id, isChapter ->
-            if (isChapter) navController.navigate(Routes.reader(id)) else openPlayer(id)
+        // An episode is played, a manga chapter is read in pages and a novel
+        // chapter in text. Which one a row is comes from the row itself — the
+        // server sends the work's kind alongside every episode and every
+        // history entry, so no screen has to guess.
+        val openEpisode: (Long, String) -> Unit = { id, kind ->
+            when (kind) {
+                KIND_NOVEL -> navController.navigate(Routes.novelReader(id))
+                KIND_MANGA -> navController.navigate(Routes.reader(id))
+                else -> openPlayer(id)
+            }
         }
 
         NavHost(
@@ -269,6 +280,21 @@ fun AnimehApp(
                     onChapter = { id ->
                         navController.navigate(Routes.reader(id)) {
                             popUpTo(Routes.READER) { inclusive = true }
+                        }
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.NOVEL_READER,
+                arguments = listOf(navArgument("chapterId") { type = NavType.LongType }),
+            ) { entry ->
+                NovelReaderScreen(
+                    chapterId = entry.arguments?.getLong("chapterId") ?: 0L,
+                    onBack = { navController.popBackStack() },
+                    onChapter = { id ->
+                        navController.navigate(Routes.novelReader(id)) {
+                            popUpTo(Routes.NOVEL_READER) { inclusive = true }
                         }
                     },
                 )
@@ -491,6 +517,56 @@ private fun androidx.navigation.NavGraphBuilder.adminGraph(
             onEpisodes = { navController.navigate(Routes.adminChapters(it)) },
             onNew = { navController.navigate(Routes.adminWork(0L, KIND_MANGA)) },
             onImport = { navController.navigate(Routes.ADMIN_MANGA) },
+        )
+    }
+
+    // And the third shelf. Chapters are text, so the row leads to the novel
+    // chapter list, and "import" means MyAnimeList.
+    composable(Routes.ADMIN_NOVEL_LIBRARY) {
+        AdminWorksScreen(
+            kind = KIND_NOVEL,
+            onBack = { navController.popBackStack() },
+            onEdit = { navController.navigate(Routes.adminWork(it, KIND_NOVEL)) },
+            onEpisodes = { navController.navigate(Routes.adminNovelChapters(it)) },
+            onNew = { navController.navigate(Routes.adminWork(0L, KIND_NOVEL)) },
+            onImport = { navController.navigate(Routes.ADMIN_JIKAN) },
+        )
+    }
+
+    composable(
+        route = Routes.ADMIN_NOVEL_CHAPTERS,
+        arguments = listOf(navArgument("workId") { type = NavType.LongType }),
+    ) { entry ->
+        val workId = entry.arguments?.getLong("workId") ?: 0L
+        AdminNovelChaptersScreen(
+            onBack = { navController.popBackStack() },
+            onEdit = { chapterId -> navController.navigate(Routes.adminNovelEditor(workId, chapterId)) },
+            onImport = { navController.navigate(Routes.adminNovelImport(workId)) },
+            onPreview = { chapterId -> navController.navigate(Routes.novelReader(chapterId)) },
+        )
+    }
+
+    composable(
+        route = Routes.ADMIN_NOVEL_EDITOR,
+        arguments = listOf(
+            navArgument("workId") { type = NavType.LongType },
+            navArgument("chapterId") { type = NavType.LongType },
+        ),
+    ) {
+        AdminNovelEditorScreen(onBack = { navController.popBackStack() })
+    }
+
+    composable(
+        route = Routes.ADMIN_NOVEL_IMPORT,
+        arguments = listOf(navArgument("workId") { type = NavType.LongType }),
+    ) {
+        AdminNovelImportScreen(onBack = { navController.popBackStack() })
+    }
+
+    composable(Routes.ADMIN_JIKAN) {
+        AdminJikanScreen(
+            onBack = { navController.popBackStack() },
+            onOpenWork = { workId, kind -> navController.navigate(Routes.adminWork(workId, kind)) },
         )
     }
 

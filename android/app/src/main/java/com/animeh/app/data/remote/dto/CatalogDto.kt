@@ -85,6 +85,8 @@ data class EpisodeDto(
     @SerialName("page_count") val pageCount: Int = 0,
     /** "manga" on a chapter joined to its work, so a rail knows where to send a tap. */
     @SerialName("work_kind") val workKind: String = "",
+    /** Non-zero on a novel chapter. */
+    @SerialName("word_count") val wordCount: Int = 0,
 )
 
 @Serializable
@@ -124,6 +126,8 @@ data class HomeDto(
     @SerialName("latest_episodes") val latestEpisodes: List<EpisodeDto> = emptyList(),
     @SerialName("latest_chapters") val latestChapters: List<EpisodeDto> = emptyList(),
     val manga: List<WorkDto> = emptyList(),
+    @SerialName("latest_novel_chapters") val latestNovelChapters: List<EpisodeDto> = emptyList(),
+    val novels: List<WorkDto> = emptyList(),
     @SerialName("continue") val continueWatching: List<HistoryDto> = emptyList(),
 )
 

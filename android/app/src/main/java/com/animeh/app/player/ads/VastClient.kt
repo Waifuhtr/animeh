@@ -73,6 +73,9 @@ class VastClient @Inject constructor(
                     url = cacheBusted(result.uri)
                 }
 
+                // The network's "nothing for you right now" — usually its
+                // frequency cap. Normal, and logged by the caller with what
+                // it decided to do about it.
                 is VastResult.Empty -> return@withContext null
 
                 is VastResult.Unreadable -> {

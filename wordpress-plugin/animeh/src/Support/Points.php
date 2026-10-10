@@ -38,12 +38,36 @@ final class Points {
 	public const PER_CHAPTER = 10;
 
 	/**
+	 * What finishing a novel chapter is worth.
+	 *
+	 * The same as a manga chapter: a sitting of reading either way.
+	 */
+	public const PER_NOVEL_CHAPTER = 10;
+
+	/**
 	 * What one finished thing is worth, by the kind of work it belongs to.
 	 *
-	 * @param string $kind `anime` or `manga`.
+	 * @param string $kind `anime`, `manga` or `novel`.
 	 */
 	public static function per_finish( string $kind ): int {
-		return 'manga' === $kind ? self::PER_CHAPTER : self::PER_EPISODE;
+		if ( 'manga' === $kind ) {
+			return self::PER_CHAPTER;
+		}
+
+		return 'novel' === $kind ? self::PER_NOVEL_CHAPTER : self::PER_EPISODE;
+	}
+
+	/**
+	 * The ledger reason for finishing something of this kind.
+	 *
+	 * @param string $kind Work kind.
+	 */
+	public static function finish_reason( string $kind ): string {
+		if ( 'manga' === $kind ) {
+			return self::REASON_CHAPTER;
+		}
+
+		return 'novel' === $kind ? self::REASON_NOVEL : self::REASON_EPISODE;
 	}
 
 	/** An episode was watched to the end. */
@@ -52,6 +76,9 @@ final class Points {
 	/** A manga chapter was read to the end. */
 	public const REASON_CHAPTER = 'chapter';
 
+	/** A novel chapter was read to the end. */
+	public const REASON_NOVEL = 'novel';
+
 	/** An administrator sent points to somebody. */
 	public const REASON_GRANT = 'grant';
 
@@ -59,7 +86,7 @@ final class Points {
 	public const REASON_FRAME = 'frame';
 
 	/** The whole set, for validating what arrives over the wire. */
-	public const REASONS = array( self::REASON_EPISODE, self::REASON_CHAPTER, self::REASON_GRANT, self::REASON_FRAME );
+	public const REASONS = array( self::REASON_EPISODE, self::REASON_CHAPTER, self::REASON_NOVEL, self::REASON_GRANT, self::REASON_FRAME );
 
 	/**
 	 * Most an administrator may send in one go.
@@ -137,6 +164,10 @@ final class Points {
 		switch ( $reason ) {
 			case self::REASON_EPISODE:
 				return 'Bölüm izlendi';
+			case self::REASON_CHAPTER:
+				return 'Manga bölümü okundu';
+			case self::REASON_NOVEL:
+				return 'Roman bölümü okundu';
 			case self::REASON_GRANT:
 				return 'Yönetim tarafından gönderildi';
 			case self::REASON_FRAME:

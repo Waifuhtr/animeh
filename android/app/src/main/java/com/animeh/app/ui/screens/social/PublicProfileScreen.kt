@@ -291,8 +291,9 @@ fun PublicProfileScreen(
                     // not a watched episode, and showing both under "son
                     // izledikleri" is what a viewer originally read as a bug
                     // here, not a feature.
-                    val recentAnime = profile.recentWorks.filter { it.kind != "manga" }
-                    val recentManga = profile.recentWorks.filter { it.kind == "manga" }
+                    // Novels are read too, so they sit on the reading rail.
+                    val recentAnime = profile.recentWorks.filter { it.kind != "manga" && it.kind != "novel" }
+                    val recentManga = profile.recentWorks.filter { it.kind == "manga" || it.kind == "novel" }
 
                     if (recentAnime.isNotEmpty()) {
                         item { Header(stringResource(R.string.profile_recent)) }

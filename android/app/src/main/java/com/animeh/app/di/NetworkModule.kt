@@ -1,11 +1,13 @@
 package com.animeh.app.di
 
 import android.content.Context
+import android.webkit.WebSettings
 import com.animeh.app.BuildConfig
 import com.animeh.app.data.prefs.SessionStore
 import com.animeh.app.data.prefs.SettingsStore
 import com.animeh.app.data.remote.AdminApi
 import com.animeh.app.data.remote.AuthInterceptor
+import com.animeh.app.data.local.LocalAccountData
 import com.animeh.app.data.remote.PublicApi
 import com.animeh.app.data.remote.SlowOperationInterceptor
 import com.animeh.app.data.remote.TokenAuthenticator
@@ -96,13 +98,37 @@ object NetworkModule {
     @Provides
     @Singleton
     @Named("ad_client")
-    fun adClient(@Named("base_client") base: OkHttpClient): OkHttpClient =
-        base.newBuilder()
+    fun adClient(
+        @ApplicationContext context: Context,
+        @Named("base_client") base: OkHttpClient,
+    ): OkHttpClient {
+        // The phone's own browser identity, not OkHttp's. The network tells
+        // its users apart by address and User-Agent, and `okhttp/4.12.0` is
+        // the same string on every install: behind a carrier's shared address
+        // a whole city looked like one viewer and shared one frequency cap,
+        // and a non-browser agent was answered with nothing at all. Read
+        // lazily because the first call starts WebView, which is not free, and
+        // never on the main thread — the interceptor runs on OkHttp's.
+        val agent by lazy {
+            runCatching { WebSettings.getDefaultUserAgent(context) }.getOrNull()
+                ?: System.getProperty("http.agent")
+                ?: ""
+        }
+
+        return base.newBuilder()
             .cache(null)
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
             .callTimeout(8, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val request = chain.request()
+                chain.proceed(
+                    if (agent.isBlank()) request
+                    else request.newBuilder().header("User-Agent", agent).build()
+                )
+            }
             .build()
+    }
 
     /**
      * The client artwork is fetched with.
@@ -180,7 +206,8 @@ object NetworkModule {
     fun tokenAuthenticator(
         sessionStore: SessionStore,
         refreshApi: Provider<PublicApi>,
-    ): TokenAuthenticator = TokenAuthenticator(sessionStore, refreshApi)
+        localData: Provider<LocalAccountData>,
+    ): TokenAuthenticator = TokenAuthenticator(sessionStore, refreshApi, localData)
 
     @Provides
     @Singleton

@@ -63,6 +63,7 @@ fun EpisodeDto.toDomain(): Episode = Episode(
     subtitleSourceCount = sourceCounts?.subtitle ?: 0,
     pageCount = pageCount,
     workKind = workKind,
+    wordCount = wordCount,
 )
 
 fun ProgressDto.toDomain(): Progress =
@@ -90,6 +91,8 @@ fun HomeDto.toDomain(): HomeFeed = HomeFeed(
     latestEpisodes = latestEpisodes.map { it.toDomain() },
     latestChapters = latestChapters.map { it.toDomain() },
     manga = manga.map { it.toDomain() },
+    latestNovelChapters = latestNovelChapters.map { it.toDomain() },
+    novels = novels.map { it.toDomain() },
     popular = popular.map { it.toDomain() },
     airing = airing.map { it.toDomain() },
     recentlyAdded = recentlyAdded.map { it.toDomain() },

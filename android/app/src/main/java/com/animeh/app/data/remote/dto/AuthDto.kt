@@ -64,7 +64,20 @@ data class UserStatsDto(
      * doujinshi.
      */
     val manga: MangaStatsDto = MangaStatsDto(),
+    /** And novels, whose "seconds" are reading time. */
+    val novel: NovelStatsDto = NovelStatsDto(),
 )
+
+@Serializable
+data class NovelStatsDto(
+    @SerialName("chapters_started") val chaptersStarted: Int = 0,
+    @SerialName("chapters_completed") val chaptersCompleted: Int = 0,
+    @SerialName("seconds_read") val secondsRead: Long = 0,
+    @SerialName("works_started") val worksStarted: Int = 0,
+    @SerialName("works_completed") val worksCompleted: Int = 0,
+) {
+    val any: Boolean get() = chaptersStarted > 0
+}
 
 @Serializable
 data class MangaStatsDto(

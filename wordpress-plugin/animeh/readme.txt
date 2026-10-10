@@ -55,5 +55,10 @@ tanımlayabilirsin.
 
 == Changelog ==
 
+= 0.6.0 =
+* Roman desteği: `kind = novel`, metin bölümleri (`chapter_texts` tablosu), bölüm içi görseller, okuma ve yönetim uçları.
+* MyAnimeList (jikan-edge) entegrasyonu: anime, manga ve roman arama/içe aktarma.
+* Puan hilesine karşı: izleme süresi gerçek zamana bağlı bir bütçeyle sınırlanıyor, manga sayfa sayısını sunucu sayıyor, günlük ödüllü bölüm sınırı.
+
 = 0.1.0 =
 * İlk sürüm: player test paneli, font kayıt defteri ve kısıtlama proxy'si.

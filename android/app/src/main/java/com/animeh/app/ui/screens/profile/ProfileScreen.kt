@@ -222,6 +222,31 @@ fun ProfileScreen(
                     )
                 }
             }
+
+            if (current.novel.any) {
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    StatCard(
+                        value = current.novel.chaptersCompleted.toString(),
+                        label = stringResource(R.string.profile_novel_chapters_read),
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatCard(
+                        value = (current.novel.secondsRead / 3600).toString(),
+                        label = stringResource(R.string.profile_novel_hours),
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatCard(
+                        value = current.novel.worksCompleted.toString(),
+                        label = stringResource(R.string.profile_novel_completed),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(20.dp))

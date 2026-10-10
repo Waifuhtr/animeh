@@ -86,4 +86,8 @@ object AdSchedule {
      */
     fun consume(positionMs: Long, intervalMs: Long, preroll: Boolean, lastPlayed: Int): Int =
         maxOf(lastPlayed, indexAt(positionMs, intervalMs, preroll))
+
+    /** Where break [index] sits, in milliseconds. The inverse of [indexAt]. */
+    fun positionOf(index: Int, intervalMs: Long, preroll: Boolean): Long =
+        if (preroll) index * intervalMs else (index + 1) * intervalMs
 }

@@ -504,3 +504,18 @@ Okuyucu da bir sayfa açılmadığında **cihaz günlüğüne** (Yönetim → Lo
 Cihaz) bölüm, sayfa, denenen adres, HTTP kodu ve hata mesajını yazıyor;
 çok uzun (8000 px üstü) sayfalar ve yedek adresten açılan sayfalar da
 boyutlarıyla kaydediliyor.
+
+### Çok uzun sayfalar (uzun şerit manhwa)
+
+Telefonlar ekran kartının en büyük doku boyutundan (çoğunda 16384 px,
+bazılarında 8192 ya da 4096) uzun bir görseli tek parça açamaz; görsel
+yükleyici "BitmapFactory returned a null bitmap" der. İlk manhwanın
+720×17924–21815 px sayfaları böyle açılmıyordu, 15558 px ve altındakiler
+açılıyordu.
+
+Okuyucu artık bu hatayı görünce aynı dosyayı **dilimler hâlinde** çiziyor
+(`TiledPage`): önce `BitmapRegionDecoder` ile yalnızca gereken satırları
+okuyarak, olmazsa görseli bir kez yazılımsal (RGB_565) çözüp keserek.
+Dilimler 2048 px yüksekliğinde; ekranın iki katından geniş kaynak yarıya
+örnekleniyor. Kovadaki dosyaya dokunulmuyor. Cihaz günlüğüne "Uzun sayfa
+dilimlerle çizildi" satırı düşüyor.

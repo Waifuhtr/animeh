@@ -70,6 +70,10 @@ fun FallbackImage(
     var index by remember(candidates) { mutableIntStateOf(0) }
     var attempt by remember(candidates) { mutableIntStateOf(0) }
 
+    // The address being drawn in slices because it would not decode whole,
+    // or -1. See TilePlan: a long-strip page past the GPU's texture limit.
+    var sliced by remember(candidates, attempt) { mutableIntStateOf(-1) }
+
     val exhausted = index >= candidates.size
 
     if (exhausted) {
@@ -106,6 +110,21 @@ fun FallbackImage(
     // a page that is stuck.
     var loading by remember(candidates, index, attempt) { mutableIntStateOf(1) }
 
+    if (sliced == index) {
+        TiledPage(
+            url = candidates[index],
+            label = label,
+            modifier = modifier,
+            onFailed = { error ->
+                PageLog.failed("$label (dilimli)", index, candidates, error)
+                sliced = -1
+                index += 1
+                if (index >= candidates.size) PageLog.exhausted(label, candidates.size)
+            },
+        )
+        return
+    }
+
     Box(modifier) {
         AsyncImage(
             // The attempt counter rides along in the model so a retry is a
@@ -121,13 +140,21 @@ fun FallbackImage(
                         // open used to leave no trace anywhere, so "some pages
                         // do not load" could not be told apart from a server,
                         // a network or a decoding problem.
-                        PageLog.failed(label, index, candidates, state.result.throwable)
+                        val error = state.result.throwable
+                        PageLog.failed(label, index, candidates, error)
 
-                        // Straight to the next address. No delay: the point of
-                        // a second address is that it is a different server,
-                        // and waiting to ask it only holds up the page.
-                        index += 1
-                        if (index >= candidates.size) PageLog.exhausted(label, candidates.size)
+                        if (PageLog.isDecodeFailure(error)) {
+                            // The bytes arrived and would not decode: the same
+                            // file from another address would fail the same
+                            // way. Draw this one in slices instead.
+                            sliced = index
+                        } else {
+                            // Straight to the next address. No delay: the point
+                            // of a second address is that it is a different
+                            // server, and waiting to ask it only holds up the page.
+                            index += 1
+                            if (index >= candidates.size) PageLog.exhausted(label, candidates.size)
+                        }
                     }
 
                     is AsyncImagePainter.State.Success -> {
@@ -222,6 +249,16 @@ internal object PageLog {
                 readable(candidates.getOrNull(index).orEmpty()),
         )
     }
+
+    /**
+     * Whether an error means "downloaded, but could not be decoded" rather
+     * than a network or server failure. Coil reports a bitmap the decoder
+     * refused — too tall for a hardware bitmap — as an IllegalStateException.
+     */
+    fun isDecodeFailure(error: Throwable): Boolean =
+        error !is java.io.IOException &&
+            error !is coil.network.HttpException &&
+            (error.message.orEmpty().contains("bitmap", ignoreCase = true) || error.message.orEmpty().contains("decode", ignoreCase = true))
 
     /** The address without its signature: long, and a credential while it is valid. */
     private fun readable(url: String): String = url.substringBefore("?X-Amz-").substringBefore("&X-Amz-").substringBefore("#retry")

@@ -118,6 +118,7 @@ fun NovelBlock(
                     candidates = images.getValue(block.ref).candidates,
                     contentDescription = block.alt.ifBlank { null },
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)),
+                    label = "Roman görseli img:${block.ref}",
                 )
 
                 else -> Text(

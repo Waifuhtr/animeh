@@ -55,6 +55,11 @@ tanımlayabilirsin.
 
 == Changelog ==
 
+= 0.6.3 =
+* Manga sayfa yükleme: kullanılmayan her dosya nedeniyle birlikte yanıtta ve Yönetim → Loglar'da (MANGA_PAGES_UPLOAD). PHP'nin sessizce attığı dosyalar (max_file_uploads, upload_max_filesize, post_max_size) ayrıca tanınıyor.
+* `/admin/manga/upload-limits`: sunucunun tek istekte kabul ettiği dosya sayısı ve boyutlar.
+* Aynı adlı iki dosya artık birbirinin üzerine yazılmıyor.
+
 = 0.6.2 =
 * MangaBaka entegrasyonu: manga ve roman arama, içe aktarma, düzenleme formunu doldurma (Türkçe başlık, kapak, yazar/çizer, türler, durum, bölüm sayısı, yetişkin derecesi). Tüm içerik dereceleri isteniyor.
 * MyAnimeList için de form doldurma ucu (`/admin/jikan/entry`).

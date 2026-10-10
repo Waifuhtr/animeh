@@ -701,6 +701,9 @@ interface AdminApi {
         @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,
     ): Response<PageUploadDto>
 
+    @GET("admin/manga/upload-limits")
+    suspend fun uploadLimits(): Response<UploadLimitsDto>
+
     @DELETE("admin/manga/chapters/{id}/pages")
     suspend fun clearChapterPages(@Path("id") chapterId: Long): Response<OkDto>
 

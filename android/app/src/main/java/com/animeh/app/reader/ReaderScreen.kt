@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -175,12 +176,17 @@ private fun Pages(
                 detectTapGestures(onTap = { onToggleChrome() })
             },
     ) {
-        items(state.pages, key = { it.position }, contentType = { "page" }) { page ->
+        // The index is part of the key: two rows with one position — pages
+        // from a copy run and an upload in the same chapter — would otherwise
+        // be one key twice, which a lazy list does not survive.
+        itemsIndexed(state.pages, key = { index, page -> "${page.position}-$index" }, contentType = { _, _ -> "page" }) { index, page ->
             FallbackImage(
                 candidates = page.candidates,
                 contentDescription = null,
                 modifier = Modifier.fillMaxWidth(),
                 mirrored = page.mirrored,
+                label = "${state.work?.displayTitle.orEmpty()} · Bölüm ${state.chapter?.displayNumber.orEmpty()} · " +
+                    "Sayfa ${index + 1}/${state.pages.size}",
             )
         }
 

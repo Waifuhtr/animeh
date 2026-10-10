@@ -206,6 +206,29 @@ data class PageUploadDto(
     val written: Int = 0,
     val pages: Int = 0,
     val failed: List<PageFailureDto> = emptyList(),
+    /** Files the server did not use, and why. */
+    val skipped: List<SkippedFileDto> = emptyList(),
+    val limits: UploadLimitsDto? = null,
+)
+
+@Serializable
+data class SkippedFileDto(
+    val name: String = "",
+    val reason: String = "",
+)
+
+/** What the server accepts in one upload request. */
+@Serializable
+data class UploadLimitsDto(
+    @SerialName("max_file_uploads") val maxFileUploads: Int = 20,
+    @SerialName("upload_max_bytes") val uploadMaxBytes: Long = 0,
+    @SerialName("post_max_bytes") val postMaxBytes: Long = 0,
+    @SerialName("max_page_bytes") val maxPageBytes: Long = 20L * 1024 * 1024,
+    @SerialName("max_pages") val maxPages: Int = 400,
+    val extensions: List<String> = emptyList(),
+    @Serializable(with = LenientBoolean::class) val zip: Boolean = true,
+    @SerialName("upload_max_filesize") val uploadMaxFilesize: String = "",
+    @SerialName("post_max_size") val postMaxSize: String = "",
 )
 
 @Serializable

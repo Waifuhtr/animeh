@@ -28,7 +28,7 @@ final class PageOrder {
 	/**
 	 * Image extensions a page may have.
 	 */
-	private const EXTENSIONS = array( 'jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'bmp' );
+	public const EXTENSIONS = array( 'jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'bmp' );
 
 	/**
 	 * Whether a name looks like a page rather than a stray file in the zip.

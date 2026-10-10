@@ -55,6 +55,8 @@ fun FallbackImage(
     modifier: Modifier = Modifier,
     /** Whether this page is in our own bucket, which changes what a failure means. */
     mirrored: Boolean = true,
+    /** What the page is, for the device log: "Bölüm 3 · Sayfa 12". */
+    label: String = "",
 ) {
     if (candidates.isEmpty()) {
         PagePlaceholder(modifier) { Text("Sayfa yok", color = TextMuted) }
@@ -115,13 +117,23 @@ fun FallbackImage(
             onState = { state ->
                 when (state) {
                     is AsyncImagePainter.State.Error -> {
+                        // Written down before moving on: a page that does not
+                        // open used to leave no trace anywhere, so "some pages
+                        // do not load" could not be told apart from a server,
+                        // a network or a decoding problem.
+                        PageLog.failed(label, index, candidates, state.result.throwable)
+
                         // Straight to the next address. No delay: the point of
                         // a second address is that it is a different server,
                         // and waiting to ask it only holds up the page.
                         index += 1
+                        if (index >= candidates.size) PageLog.exhausted(label, candidates.size)
                     }
 
-                    is AsyncImagePainter.State.Success -> loading = 0
+                    is AsyncImagePainter.State.Success -> {
+                        loading = 0
+                        PageLog.opened(label, index, candidates, state.result.drawable)
+                    }
                     else -> Unit
                 }
             },
@@ -162,3 +174,55 @@ private fun PagePlaceholder(
 
 /** Width over height, for the space a page is given before it loads. */
 private const val PAGE_RATIO = 2f / 3f
+
+/**
+ * What the reader writes to the device log about its pages (Yönetim →
+ * Loglar → Cihaz, with a copy button).
+ *
+ * Every failed attempt with the address and the exact error, a line when a
+ * page has run out of addresses, and — because a long-strip page is the one
+ * kind that opens on one phone and not another — the size of any page that
+ * is unusually tall or that only opened on a second address.
+ */
+internal object PageLog {
+
+    /** Taller than this, a page is worth a line even when it opens. */
+    private const val TALL_PIXELS = 8000
+
+    fun failed(label: String, index: Int, candidates: List<String>, error: Throwable) {
+        val http = (error as? coil.network.HttpException)?.response?.code
+        com.animeh.app.core.ClientLog.record(
+            "Sayfa açılmadı",
+            buildString {
+                append(label.ifBlank { "Sayfa" })
+                append(" · adres ").append(index + 1).append('/').append(candidates.size).append('\n')
+                append(readable(candidates.getOrNull(index).orEmpty())).append('\n')
+                if (http != null) append("HTTP ").append(http).append(" · ")
+                append(error::class.java.simpleName).append(": ").append(error.message ?: "(mesaj yok)")
+                error.cause?.let { append("\nNedeni: ").append(it::class.java.simpleName).append(": ").append(it.message) }
+            },
+        )
+    }
+
+    fun exhausted(label: String, tried: Int) {
+        com.animeh.app.core.ClientLog.record(
+            "Sayfa hiçbir adresten açılmadı",
+            "${label.ifBlank { "Sayfa" }} · $tried adres denendi; nedenleri bir önceki satırlarda.",
+        )
+    }
+
+    fun opened(label: String, index: Int, candidates: List<String>, drawable: android.graphics.drawable.Drawable) {
+        val width = drawable.intrinsicWidth
+        val height = drawable.intrinsicHeight
+        if (index == 0 && height < TALL_PIXELS) return
+
+        com.animeh.app.core.ClientLog.record(
+            if (height >= TALL_PIXELS) "Çok uzun sayfa açıldı" else "Sayfa yedek adresten açıldı",
+            "${label.ifBlank { "Sayfa" }} · ${width}×${height} px (çizilen boyut) · adres ${index + 1}/${candidates.size}\n" +
+                readable(candidates.getOrNull(index).orEmpty()),
+        )
+    }
+
+    /** The address without its signature: long, and a credential while it is valid. */
+    private fun readable(url: String): String = url.substringBefore("?X-Amz-").substringBefore("&X-Amz-").substringBefore("#retry")
+}

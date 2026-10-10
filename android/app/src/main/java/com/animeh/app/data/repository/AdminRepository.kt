@@ -1,5 +1,12 @@
 package com.animeh.app.data.repository
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
+import com.animeh.app.data.remote.dto.PageFailureDto
+import com.animeh.app.data.remote.dto.UploadLimitsDto
+import com.animeh.app.data.remote.dto.SkippedFileDto
+import com.animeh.app.core.explain
+import com.animeh.app.core.ClientLog
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -97,47 +104,157 @@ class AdminRepository @Inject constructor(
         ApiErrorMapper.call({ it.pages }) { api.adminChapterPages(chapterId) }
 
     /**
-     * Send a chapter's pages up in one request.
+     * Send a chapter's pages: loose images, zips, or both.
      *
-     * Whatever was picked: a folder of images, or the zip the chapter was
-     * downloaded as. The server sorts them by file name — `1.jpg … 24.jpg`
-     * compared as numbers — so the order they were selected in does not
-     * decide the order they are read in.
+     * In groups the server accepts whole — see [PageBatches] — because PHP
+     * silently drops files past `max_file_uploads` and whole requests past
+     * `post_max_size`. Every file that is not used, here or on the server,
+     * comes back in `skipped` with its reason, and the whole run is written
+     * to the device log; the server logs each group under Yönetim → Loglar.
+     *
+     * @param onProgress groups sent so far, and how many there are.
      */
     suspend fun uploadPages(
         chapterId: Long,
         uris: List<Uri>,
         replace: Boolean = false,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): AppResult<PageUploadDto> {
         if (uris.isEmpty()) return AppResult.Failure(AppError.Message("Dosya seçilmedi."))
 
-        val parts = withContext(Dispatchers.IO) {
-            uris.mapNotNull { uri ->
-                val bytes = runCatching {
-                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                }.getOrNull()
+        // What the server takes in one request. A server too old to say
+        // gets PHP's defaults, which are what bit the first manhwa.
+        val limits = (ApiErrorMapper.call { api.uploadLimits() } as? AppResult.Success)?.data
+            ?: UploadLimitsDto(maxFileUploads = 20, uploadMaxBytes = 2L * 1024 * 1024, postMaxBytes = 8L * 1024 * 1024)
 
-                if (bytes == null || bytes.isEmpty()) {
-                    null
-                } else {
-                    MultipartBody.Part.createFormData(
-                        "file[]",
-                        // The name carries the order. Losing it here would
-                        // leave the server sorting by upload order, which is
-                        // whatever the picker felt like.
-                        displayName(uri),
-                        bytes.toRequestBody(mediaType(contentResolver.getType(uri).orEmpty())),
+        val perFile = limits.maxPageBytes.takeIf { it > 0 } ?: Long.MAX_VALUE
+        // A margin under post_max_size for the multipart framing and fields.
+        val perRequest = if (limits.postMaxBytes > 0) (limits.postMaxBytes * 0.85).toLong() else 0L
+        // One file of headroom under max_file_uploads, and never more than
+        // fifty pages in one go however generous the server is.
+        val perGroup = (limits.maxFileUploads - 1).coerceIn(1, 50)
+
+        val clientSkipped = mutableListOf<SkippedFileDto>()
+        val byName = linkedMapOf<String, Uri>()
+        val images = mutableListOf<PageBatches.Page>()
+        val zips = mutableListOf<PageBatches.Page>()
+
+        withContext(Dispatchers.IO) {
+            for (uri in uris) {
+                var name = displayName(uri)
+                // Two picks with one name are two pages; keep both.
+                var copy = 2
+                while (byName.containsKey(name)) name = "${name.substringBeforeLast('.')} (${copy++}).${name.substringAfterLast('.', "jpg")}"
+
+                val size = pickedSize(uri)
+                when {
+                    size == null -> clientSkipped += SkippedFileDto(name, "Dosya telefonda açılamadı (izin ya da silinmiş dosya).")
+                    size > perFile -> clientSkipped += SkippedFileDto(
+                        name,
+                        "%.1f MB; sunucu dosya başına en fazla %s kabul ediyor (upload_max_filesize = %s)."
+                            .format(size / 1048576.0, megabytes(perFile), limits.uploadMaxFilesize.ifBlank { "?" }),
                     )
+                    else -> {
+                        byName[name] = uri
+                        val page = PageBatches.Page(name, size)
+                        if (name.lowercase().endsWith(".zip")) zips += page else images += page
+                    }
                 }
             }
         }
 
-        if (parts.isEmpty()) return AppResult.Failure(AppError.Message("Dosyalar okunamadı."))
+        // Pages in reading order, a zip each on its own.
+        val groups = PageBatches.split(images, perGroup, perRequest) + zips.map { listOf(it) }
 
-        return ApiErrorMapper.call {
-            api.uploadPages(chapterId, parts, mapOf("replace" to replace.toString().toPlainPart()))
+        var written = 0
+        var pages = 0
+        val failed = mutableListOf<PageFailureDto>()
+        val skipped = mutableListOf<SkippedFileDto>()
+        var replacePending = replace
+        var reported = false
+
+        // Nothing left to send: still tell the server, so the log has it.
+        val plan = groups.ifEmpty { listOf(emptyList()) }
+
+        plan.forEachIndexed { index, group ->
+            val sent = withContext(Dispatchers.IO) {
+                group.mapNotNull { page ->
+                    val uri = byName.getValue(page.name)
+                    val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                    if (bytes == null || bytes.isEmpty()) {
+                        clientSkipped += SkippedFileDto(page.name, "Dosya telefonda okunamadı.")
+                        null
+                    } else {
+                        page.name to MultipartBody.Part.createFormData(
+                            "file[]",
+                            page.name,
+                            bytes.toRequestBody(mediaType(contentResolver.getType(uri).orEmpty())),
+                        )
+                    }
+                }
+            }
+            val parts = sent.map { it.second }
+
+            val fields = buildMap {
+                put("replace", replacePending.toString().toPlainPart())
+                // What went into this request, so the server can name any
+                // file PHP dropped before handing the rest over.
+                put("expected", Json.encodeToString(sent.map { it.first }).toPlainPart())
+                if (!reported && clientSkipped.isNotEmpty()) {
+                    put("client_skipped", Json.encodeToString(clientSkipped.toList()).toPlainPart())
+                }
+            }
+
+            when (val result = ApiErrorMapper.call { api.uploadPages(chapterId, parts, fields) }) {
+                is AppResult.Success -> {
+                    written += result.data.written
+                    pages = result.data.pages
+                    failed += result.data.failed
+                    skipped += result.data.skipped
+                    if (!reported) reported = true
+                    replacePending = false
+                }
+
+                is AppResult.Failure -> {
+                    // The whole group is lost; each of its pages is named,
+                    // with the server's sentence as the reason.
+                    val reason = "Bu grup gönderilemedi: " + result.error.explain()
+                    group.forEach { skipped += SkippedFileDto(it.name, reason) }
+                    if (!reported && clientSkipped.isNotEmpty()) skipped += clientSkipped
+                    reported = true
+                }
+            }
+
+            onProgress(index + 1, plan.size)
         }
+
+        // Anything the server never heard about (it was reported in the first
+        // group's fields) is folded in once.
+        val all = (skipped + clientSkipped).distinctBy { it.name to it.reason }
+
+        ClientLog.record(
+            "Sayfa yükleme raporu",
+            buildString {
+                append("Bölüm $chapterId · ${uris.size} dosya seçildi, ${groups.size} grupta gönderildi\n")
+                append("Yazılan: $written · bölümde şimdi: $pages sayfa\n")
+                append("Sunucu sınırları: max_file_uploads=${limits.maxFileUploads}, upload_max_filesize=${limits.uploadMaxFilesize}, post_max_size=${limits.postMaxSize}\n")
+                if (all.isEmpty() && failed.isEmpty()) append("Kullanılamayan dosya yok.")
+                all.forEach { append("✗ ${it.name}: ${it.reason}\n") }
+                failed.forEach { append("✗ ${it.name}: depolama hatası — ${it.message}\n") }
+            },
+        )
+
+        return AppResult.Success(PageUploadDto(written = written, pages = pages, failed = failed, skipped = all, limits = limits))
     }
+
+    /** A picked file's size as the picker reports it, or null when it cannot be opened. */
+    private fun pickedSize(uri: Uri): Long? = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+        } ?: contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length.takeIf { length -> length >= 0 } }
+    }.getOrNull()
+
+    private fun megabytes(bytes: Long): String = "%.0f MB".format(bytes / 1048576.0)
 
     suspend fun clearChapterPages(chapterId: Long): AppResult<Unit> =
         ApiErrorMapper.call({ }) { api.clearChapterPages(chapterId) }

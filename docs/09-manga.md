@@ -472,3 +472,35 @@ Tek dosya seçersen isim alanı yine çıkıyor; çokta çıkmıyor, çünkü k�
   referans o.
 
 İlk gerçek çalıştırma sende. Bir şey patlarsa hatayı bana ilet.
+
+---
+
+## Sayfa yükleme, sınırlar ve günlükler
+
+PHP bir yüklemeden dosyayı **sessizce** atabilir:
+
+| Ayar | Ne olur |
+| --- | --- |
+| `max_file_uploads` (varsayılan 20) | Fazla dosyalar hiç gelmez. |
+| `upload_max_filesize` | Sınırı aşan dosya hata koduyla gelir, içeriği yoktur. |
+| `post_max_size` | İstek tümüyle atılır: ne dosyalar ne alanlar gelir. |
+
+Bu yüzden:
+
+- Uygulama önce `GET /admin/manga/upload-limits` ile sınırları öğreniyor ve
+  sayfaları **okuma sırasıyla, sınırlara sığan gruplar hâlinde** gönderiyor
+  (sıralama kuralı sunucunun `PageOrder` kuralının aynısı).
+- Her istek, içindeki dosya adlarını `expected` olarak taşıyor; sunucu
+  gelmeyenleri "sunucuya hiç ulaşmadı" diye adlandırıyor.
+- Telefonda okunamayan ya da dosya başına sınırı aşan dosyalar
+  `client_skipped` ile bildiriliyor.
+- Kullanılmayan **her** dosya nedeniyle birlikte hem yanıtta (`skipped`)
+  hem **Yönetim → Loglar**'da (`MANGA_PAGES_UPLOAD`, sorun varsa *uyarı*)
+  görünüyor. Uygulamada "Raporu kopyala" düğmesi var.
+- `post_max_size` aşılırsa istek boyutundan tanınıp 413 ile açıkça
+  söyleniyor.
+
+Okuyucu da bir sayfa açılmadığında **cihaz günlüğüne** (Yönetim → Loglar →
+Cihaz) bölüm, sayfa, denenen adres, HTTP kodu ve hata mesajını yazıyor;
+çok uzun (8000 px üstü) sayfalar ve yedek adresten açılan sayfalar da
+boyutlarıyla kaydediliyor.

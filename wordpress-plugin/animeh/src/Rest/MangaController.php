@@ -18,6 +18,7 @@ namespace Animeh\Rest;
 
 use Animeh\Storage\B2Client;
 use Animeh\Storage\CatalogRepository;
+use Animeh\Storage\LogRepository;
 use Animeh\Storage\CatalogSchema;
 use Animeh\Storage\GalleryClient;
 use Animeh\Storage\MangaBridge;
@@ -227,6 +228,18 @@ final class MangaController {
 						'id' => array( 'type' => 'integer', 'sanitize_callback' => 'absint' ),
 					),
 				),
+			)
+		);
+
+		// What this server accepts in one upload, so the app can split a
+		// chapter into requests that all arrive whole.
+		register_rest_route(
+			$namespace,
+			'/admin/manga/upload-limits',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'upload_limits' ),
+				'permission_callback' => $moderate,
 			)
 		);
 
@@ -545,17 +558,69 @@ final class MangaController {
 			);
 		}
 
-		$files = $request->get_file_params();
-		$named = self::collect_pages( $files );
+		// Past post_max_size PHP throws the whole body away — files, the
+		// list of names, everything — so this is the one loss that has to be
+		// recognised from the size of the request alone.
+		$sent     = isset( $_SERVER['CONTENT_LENGTH'] ) ? (int) $_SERVER['CONTENT_LENGTH'] : 0; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		$post_max = \Animeh\Support\ImageResizer::bytes( (string) ini_get( 'post_max_size' ) );
+		if ( $post_max > 0 && $sent > $post_max ) {
+			$message = sprintf(
+				/* translators: 1: sent MB, 2: post_max_size */
+				__( 'İstek sunucunun sınırını aşıyor: %1$s MB gönderildi, post_max_size = %2$s. Daha az sayfa seçip tekrar dene.', 'animeh' ),
+				number_format( $sent / 1048576, 1 ),
+				(string) ini_get( 'post_max_size' )
+			);
+			self::log_upload( $chapter, $work, 0, array(), array(), array(), $message );
+
+			return new WP_Error( 'animeh_upload_too_large', $message, array( 'status' => 413, 'limits' => self::limits() ) );
+		}
+
+		$files   = $request->get_file_params();
+		$skipped = array();
+		$named   = self::collect_pages( $files, $skipped );
+
+		// Names the app says it attached. Any that is not among what PHP
+		// handed over never arrived at all: PHP drops files past
+		// `max_file_uploads`, and the whole body past `post_max_size`,
+		// without telling anybody.
+		$expected = self::name_list( $request->get_param( 'expected' ) );
+		$arrived  = array_merge( array_column( $named instanceof WP_Error ? array() : $named, 'name' ), array_column( $skipped, 'name' ) );
+		foreach ( array_diff( $expected, $arrived ) as $lost ) {
+			$skipped[] = array(
+				'name'   => $lost,
+				'reason' => sprintf(
+					/* translators: 1: max_file_uploads, 2: post_max_size */
+					__( 'Sunucuya hiç ulaşmadı. Tek istekte en fazla %1$d dosya ve toplam %2$s kabul ediliyor (max_file_uploads / post_max_size).', 'animeh' ),
+					(int) ini_get( 'max_file_uploads' ),
+					(string) ini_get( 'post_max_size' )
+				),
+			);
+		}
+
+		// What the app itself could not send — unreadable on the phone, over
+		// the size limit — reported here so every loss is in one log.
+		foreach ( self::client_skipped( $request->get_param( 'client_skipped' ) ) as $entry ) {
+			$skipped[] = $entry;
+		}
 
 		if ( $named instanceof WP_Error ) {
+			self::log_upload( $chapter, $work, 0, array(), $skipped, array(), $named->get_error_message() );
 			return $named;
 		}
 		if ( array() === $named ) {
+			self::log_upload( $chapter, $work, 0, array(), $skipped, array(), 'Kullanılabilir görsel yok' );
+
 			return new WP_Error(
 				'animeh_no_pages',
-				__( 'Görsel bulunamadı. Sayfaları seç ya da bir zip yükle.', 'animeh' ),
-				array( 'status' => 400 )
+				array() === $skipped
+					? __( 'Görsel bulunamadı. Sayfaları seç ya da bir zip yükle.', 'animeh' )
+					: sprintf(
+						/* translators: 1: count, 2: first reason */
+						__( 'Hiçbir sayfa kullanılamadı (%1$d dosya atlandı). İlk neden: %2$s Ayrıntılar Yönetim → Loglar\'da.', 'animeh' ),
+						count( $skipped ),
+						(string) $skipped[0]['reason']
+					),
+				array( 'status' => 400, 'skipped' => $skipped, 'limits' => self::limits() )
 			);
 		}
 
@@ -621,13 +686,133 @@ final class MangaController {
 			(int) $chapter['id']
 		);
 
+		$total = count( $repo->pages( (int) $chapter['id'] ) );
+
+		self::log_upload( $chapter, $work, $written, array_column( $named, 'name' ), $skipped, $failed, '', $total );
+
 		return new WP_REST_Response(
 			array(
 				'written' => $written,
 				'failed'  => $failed,
-				'pages'   => count( $repo->pages( (int) $chapter['id'] ) ),
+				// Every file that was not used, and why — the same list the
+				// log has, so the screen can show it without a second trip.
+				'skipped' => $skipped,
+				'pages'   => $total,
+				'limits'  => self::limits(),
 			)
 		);
+	}
+
+	/**
+	 * What this server accepts in one upload.
+	 */
+	public function upload_limits(): WP_REST_Response {
+		return new WP_REST_Response( self::limits() );
+	}
+
+	/**
+	 * The upload limits, in bytes and counts.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function limits(): array {
+		$per_file = \Animeh\Support\ImageResizer::bytes( (string) ini_get( 'upload_max_filesize' ) );
+		$per_post = \Animeh\Support\ImageResizer::bytes( (string) ini_get( 'post_max_size' ) );
+
+		return array(
+			'max_file_uploads'   => max( 1, (int) ini_get( 'max_file_uploads' ) ),
+			'upload_max_bytes'   => $per_file,
+			'post_max_bytes'     => $per_post,
+			// The tighter of PHP's per-file limit and the plugin's own.
+			'max_page_bytes'     => $per_file > 0 ? min( $per_file, self::MAX_PAGE_BYTES ) : self::MAX_PAGE_BYTES,
+			'max_pages'          => self::MAX_PAGES,
+			'extensions'         => PageOrder::EXTENSIONS,
+			'zip'                => class_exists( '\\ZipArchive' ),
+			'upload_max_filesize' => (string) ini_get( 'upload_max_filesize' ),
+			'post_max_size'      => (string) ini_get( 'post_max_size' ),
+		);
+	}
+
+	/**
+	 * One log row per upload request, with every file that was not used.
+	 *
+	 * A warning when anything was lost, so it stands out in the panel; an
+	 * info row otherwise, so a clean upload is visible too and "did it even
+	 * reach the server" has an answer.
+	 *
+	 * @param array<string, mixed>                $chapter Chapter row.
+	 * @param array<string, mixed>                $work    Work row.
+	 * @param int                                 $written Pages stored.
+	 * @param string[]                            $used    Names stored, in order.
+	 * @param array<int, array<string, string>>   $skipped Not used, with reasons.
+	 * @param array<int, array<string, string>>   $failed  Storage refusals.
+	 * @param string                              $error   Request-level failure.
+	 * @param int                                 $total   Pages in the chapter now.
+	 */
+	private static function log_upload( array $chapter, array $work, int $written, array $used, array $skipped, array $failed, string $error = '', int $total = 0 ): void {
+		$lost  = count( $skipped ) + count( $failed );
+		$label = sprintf(
+			'%s · Bölüm %s',
+			(string) $work['title'],
+			ChapterNumber::label( $chapter['number'] ?? 0 )
+		);
+
+		( new LogRepository() )->record(
+			$lost > 0 || '' !== $error ? 'warning' : 'info',
+			'MANGA_PAGES_UPLOAD',
+			'' !== $error
+				? sprintf( '%s: yükleme başarısız — %s (%d dosya atlandı)', $label, $error, count( $skipped ) )
+				: sprintf( '%s: %d sayfa yazıldı, %d dosya kullanılamadı, bölümde %d sayfa var', $label, $written, $lost, $total ),
+			array(
+				'chapter_id'     => (int) $chapter['id'],
+				'work_id'        => (int) $work['id'],
+				'written'        => $written,
+				'used'           => array_slice( $used, 0, 200 ),
+				'skipped'        => array_slice( $skipped, 0, 200 ),
+				'storage_failed' => $failed,
+				'request_bytes'  => isset( $_SERVER['CONTENT_LENGTH'] ) ? (int) $_SERVER['CONTENT_LENGTH'] : 0, // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+				'limits'         => self::limits(),
+			),
+			get_current_user_id()
+		);
+	}
+
+	/**
+	 * A list of names from a JSON string or an array.
+	 *
+	 * @param mixed $value Parameter.
+	 * @return string[]
+	 */
+	private static function name_list( $value ): array {
+		if ( is_string( $value ) ) {
+			$value = json_decode( $value, true );
+		}
+
+		return is_array( $value ) ? array_values( array_filter( array_map( 'strval', $value ) ) ) : array();
+	}
+
+	/**
+	 * The app's own list of files it could not send.
+	 *
+	 * @param mixed $value JSON string or array of {name, reason}.
+	 * @return array<int, array<string, string>>
+	 */
+	private static function client_skipped( $value ): array {
+		if ( is_string( $value ) ) {
+			$value = json_decode( $value, true );
+		}
+
+		$out = array();
+		foreach ( is_array( $value ) ? $value : array() as $entry ) {
+			if ( is_array( $entry ) && '' !== (string) ( $entry['name'] ?? '' ) ) {
+				$out[] = array(
+					'name'   => sanitize_text_field( (string) $entry['name'] ),
+					'reason' => 'Uygulama gönderemedi: ' . sanitize_text_field( (string) ( $entry['reason'] ?? '' ) ),
+				);
+			}
+		}
+
+		return $out;
 	}
 
 	/**
@@ -652,18 +837,19 @@ final class MangaController {
 	/**
 	 * Every page in the request, named and in reading order.
 	 *
-	 * @param array<string, mixed> $files `$_FILES`, as REST hands it over.
+	 * @param array<string, mixed>              $files   `$_FILES`, as REST hands it over.
+	 * @param array<int, array<string, string>> $skipped Filled with every file not used, and why.
 	 * @return array<int, array{name: string, body: string}>|WP_Error
 	 */
-	private static function collect_pages( array $files ) {
+	private static function collect_pages( array $files, array &$skipped = array() ) {
 		$loose = array();
 
 		foreach ( array( 'file', 'files', 'page', 'pages' ) as $field ) {
-			foreach ( self::normalise_uploads( $files[ $field ] ?? null ) as $upload ) {
+			foreach ( self::normalise_uploads( $files[ $field ] ?? null, $skipped ) as $upload ) {
 				$name = (string) ( $upload['name'] ?? '' );
 
 				if ( 'zip' === strtolower( (string) pathinfo( $name, PATHINFO_EXTENSION ) ) ) {
-					$unpacked = self::unzip_pages( (string) $upload['tmp_name'] );
+					$unpacked = self::unzip_pages( (string) $upload['tmp_name'], $skipped );
 
 					if ( $unpacked instanceof WP_Error ) {
 						return $unpacked;
@@ -674,15 +860,33 @@ final class MangaController {
 				}
 
 				if ( ! PageOrder::is_image( $name ) ) {
+					$skipped[] = array(
+						'name'   => $name,
+						'reason' => sprintf(
+							/* translators: 1: extension, 2: accepted list */
+							__( 'Desteklenmeyen dosya türü (.%1$s). Kabul edilenler: %2$s.', 'animeh' ),
+							strtolower( (string) pathinfo( $name, PATHINFO_EXTENSION ) ),
+							implode( ', ', PageOrder::EXTENSIONS )
+						),
+					);
 					continue;
 				}
 
-				$body = self::read_upload( (string) $upload['tmp_name'] );
+				$reason = '';
+				$body   = self::read_upload( (string) $upload['tmp_name'], $reason );
 				if ( '' === $body ) {
+					$skipped[] = array( 'name' => $name, 'reason' => $reason );
 					continue;
 				}
 
-				$loose[ $name ] = $body;
+				// Two files with one name — picked from two folders — are two
+				// pages; the second used to overwrite the first in silence.
+				$key = $name;
+				for ( $copy = 2; isset( $loose[ $key ] ); ++$copy ) {
+					$key = pathinfo( $name, PATHINFO_FILENAME ) . " ({$copy})." . pathinfo( $name, PATHINFO_EXTENSION );
+				}
+
+				$loose[ $key ] = $body;
 			}
 		}
 
@@ -703,7 +907,7 @@ final class MangaController {
 	 * @param string $path Uploaded archive.
 	 * @return array<string, string>|WP_Error
 	 */
-	private static function unzip_pages( string $path ) {
+	private static function unzip_pages( string $path, array &$skipped = array() ) {
 		if ( ! class_exists( '\\ZipArchive' ) ) {
 			return new WP_Error(
 				'animeh_no_zip',
@@ -723,16 +927,30 @@ final class MangaController {
 			$name = (string) $zip->getNameIndex( $index );
 
 			if ( ! PageOrder::is_image( $name ) ) {
+				// Folders and macOS's own files are not worth a line; any
+				// other file is.
+				if ( ! str_ends_with( $name, '/' ) && ! str_contains( $name, '__MACOSX' ) && ! str_starts_with( basename( $name ), '.' ) ) {
+					$skipped[] = array( 'name' => $name, 'reason' => __( 'Zip içinde, görsel olmayan dosya.', 'animeh' ) );
+				}
 				continue;
 			}
 
 			$stat = $zip->statIndex( $index );
 			if ( ! is_array( $stat ) || (int) $stat['size'] > self::MAX_PAGE_BYTES ) {
+				$skipped[] = array(
+					'name'   => $name,
+					'reason' => sprintf(
+						/* translators: %s: size in MB */
+						__( 'Zip içinde, sayfa sınırından büyük (%s MB; en fazla 20 MB).', 'animeh' ),
+						number_format( (int) ( $stat['size'] ?? 0 ) / 1048576, 1 )
+					),
+				);
 				continue;
 			}
 
 			$body = $zip->getFromIndex( $index );
 			if ( ! is_string( $body ) || '' === $body ) {
+				$skipped[] = array( 'name' => $name, 'reason' => __( 'Zip içinde, açılamayan ya da boş dosya.', 'animeh' ) );
 				continue;
 			}
 
@@ -751,20 +969,33 @@ final class MangaController {
 	 *
 	 * @param string $path Temporary path.
 	 */
-	private static function read_upload( string $path ): string {
+	private static function read_upload( string $path, string &$reason = '' ): string {
 		if ( '' === $path || ! is_readable( $path ) ) {
+			$reason = __( 'Sunucudaki geçici dosya okunamadı.', 'animeh' );
 			return '';
 		}
 		if ( ! is_uploaded_file( $path ) && ! defined( 'ANIMEH_TESTING' ) ) {
+			$reason = __( 'PHP dosyayı yüklenmiş dosya olarak tanımadı.', 'animeh' );
 			return '';
 		}
-		if ( filesize( $path ) > self::MAX_PAGE_BYTES ) {
+		$size = (int) filesize( $path );
+		if ( $size > self::MAX_PAGE_BYTES ) {
+			$reason = sprintf(
+				/* translators: %s: size in MB */
+				__( 'Sayfa sınırından büyük (%s MB; en fazla 20 MB).', 'animeh' ),
+				number_format( $size / 1048576, 1 )
+			);
 			return '';
 		}
 
 		$body = file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 
-		return is_string( $body ) ? $body : '';
+		if ( ! is_string( $body ) || '' === $body ) {
+			$reason = __( 'Dosya boş geldi.', 'animeh' );
+			return '';
+		}
+
+		return $body;
 	}
 
 	/**
@@ -773,20 +1004,25 @@ final class MangaController {
 	 * @param mixed $field One `$_FILES` entry.
 	 * @return array<int, array<string, mixed>>
 	 */
-	private static function normalise_uploads( $field ): array {
+	private static function normalise_uploads( $field, array &$skipped = array() ): array {
 		if ( ! is_array( $field ) || ! isset( $field['tmp_name'] ) ) {
 			return array();
 		}
 
 		if ( ! is_array( $field['tmp_name'] ) ) {
-			return UPLOAD_ERR_OK === (int) ( $field['error'] ?? UPLOAD_ERR_NO_FILE )
-				? array( $field )
-				: array();
+			$code = (int) ( $field['error'] ?? UPLOAD_ERR_NO_FILE );
+			if ( UPLOAD_ERR_OK !== $code ) {
+				$skipped[] = array( 'name' => (string) ( $field['name'] ?? '' ), 'reason' => self::upload_error( $code ) );
+				return array();
+			}
+			return array( $field );
 		}
 
 		$uploads = array();
 		foreach ( array_keys( $field['tmp_name'] ) as $index ) {
-			if ( UPLOAD_ERR_OK !== (int) ( $field['error'][ $index ] ?? UPLOAD_ERR_NO_FILE ) ) {
+			$code = (int) ( $field['error'][ $index ] ?? UPLOAD_ERR_NO_FILE );
+			if ( UPLOAD_ERR_OK !== $code ) {
+				$skipped[] = array( 'name' => (string) ( $field['name'][ $index ] ?? '' ), 'reason' => self::upload_error( $code ) );
 				continue;
 			}
 
@@ -798,6 +1034,32 @@ final class MangaController {
 		}
 
 		return $uploads;
+	}
+
+	/**
+	 * What PHP's upload error code means, with the setting that caused it.
+	 *
+	 * @param int $code UPLOAD_ERR_* value.
+	 */
+	private static function upload_error( int $code ): string {
+		return match ( $code ) {
+			UPLOAD_ERR_INI_SIZE => sprintf(
+				/* translators: %s: upload_max_filesize */
+				__( 'Dosya sunucunun dosya başına sınırını aşıyor (upload_max_filesize = %s).', 'animeh' ),
+				(string) ini_get( 'upload_max_filesize' )
+			),
+			UPLOAD_ERR_FORM_SIZE => __( 'Dosya formun izin verdiği boyutu aşıyor.', 'animeh' ),
+			UPLOAD_ERR_PARTIAL => __( 'Dosya yarım geldi; bağlantı yükleme sırasında kesilmiş olabilir.', 'animeh' ),
+			UPLOAD_ERR_NO_FILE => __( 'Dosya gönderilmedi.', 'animeh' ),
+			UPLOAD_ERR_NO_TMP_DIR => __( 'Sunucuda geçici yükleme klasörü yok (upload_tmp_dir).', 'animeh' ),
+			UPLOAD_ERR_CANT_WRITE => __( 'Sunucu dosyayı diske yazamadı (disk dolu ya da izin yok).', 'animeh' ),
+			UPLOAD_ERR_EXTENSION => __( 'Bir PHP eklentisi yüklemeyi durdurdu.', 'animeh' ),
+			default => sprintf(
+				/* translators: %d: error code */
+				__( 'Bilinmeyen yükleme hatası (kod %d).', 'animeh' ),
+				$code
+			),
+		};
 	}
 
 	/**

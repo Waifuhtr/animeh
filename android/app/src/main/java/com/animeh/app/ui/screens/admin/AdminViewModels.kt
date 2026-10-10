@@ -1663,6 +1663,8 @@ data class AdminChapterPagesState(
     val pages: Int = 0,
     val uploading: Boolean = false,
     val failed: List<PageFailureDto> = emptyList(),
+    /** Groups sent, and how many there are, while an upload runs. */
+    val progress: Pair<Int, Int>? = null,
 )
 
 @HiltViewModel
@@ -1701,23 +1703,30 @@ class AdminChapterPagesViewModel @Inject constructor(
         if (_state.value.uploading) return
 
         viewModelScope.launch {
-            _state.update { it.copy(uploading = true, failed = emptyList()) }
+            _state.update { it.copy(uploading = true, failed = emptyList(), progress = null) }
 
-            when (val result = repository.uploadPages(chapterId, uris)) {
+            val result = repository.uploadPages(chapterId, uris) { done, total ->
+                _state.update { it.copy(progress = done to total) }
+            }
+
+            when (result) {
                 is AppResult.Success -> {
                     val data = result.data
-                    _state.update { it.copy(pages = data.pages, failed = data.failed) }
+                    // Storage refusals and every file not used, in one list,
+                    // each with its reason.
+                    val problems = data.failed + data.skipped.map { PageFailureDto(it.name, it.reason) }
+                    _state.update { it.copy(pages = data.pages, failed = problems) }
                     _message.value = when {
-                        data.failed.isEmpty() -> "${data.written} sayfa yüklendi"
-                        data.written == 0 -> "Hiçbir sayfa yüklenemedi"
-                        else -> "${data.written} sayfa yüklendi, ${data.failed.size} tanesi olmadı"
+                        problems.isEmpty() -> "${data.written} sayfa yüklendi"
+                        data.written == 0 -> "Hiçbir sayfa yüklenemedi — ${problems.size} dosya kullanılamadı. Nedenleri aşağıda; Yönetim → Loglar'da da var."
+                        else -> "${data.written} sayfa yüklendi, ${problems.size} dosya kullanılamadı. Nedenleri aşağıda; Yönetim → Loglar'da da var."
                     }
                 }
 
                 is AppResult.Failure -> _message.value = result.error.explain()
             }
 
-            _state.update { it.copy(uploading = false) }
+            _state.update { it.copy(uploading = false, progress = null) }
         }
     }
 

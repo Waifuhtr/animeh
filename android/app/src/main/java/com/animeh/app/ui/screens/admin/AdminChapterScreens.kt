@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -269,7 +270,21 @@ fun AdminChapterPagesScreen(
 
                     if (state.uploading) {
                         Spacer(Modifier.height(12.dp))
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        val progress = state.progress
+                        if (progress != null && progress.second > 0) {
+                            Text(
+                                "Grup ${progress.first} / ${progress.second} gönderildi",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            LinearProgressIndicator(
+                                progress = { progress.first.toFloat() / progress.second },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        }
                     }
 
                     Spacer(Modifier.height(12.dp))
@@ -316,10 +331,24 @@ fun AdminChapterPagesScreen(
             }
 
             if (state.failed.isNotEmpty()) {
-                LazyColumn(Modifier.padding(top = 8.dp)) {
-                    items(state.failed, key = { it.name }) { failure ->
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                TextButton(
+                    onClick = {
+                        clipboard.setText(
+                            androidx.compose.ui.text.AnnotatedString(
+                                state.failed.joinToString("\n") { "${it.name}: ${it.message}" }
+                            )
+                        )
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                ) { Text("Raporu kopyala") }
+
+                LazyColumn {
+                    // By position: two files may share a name, and a key used
+                    // twice takes a lazy list down.
+                    itemsIndexed(state.failed, key = { index, _ -> index }) { _, failure ->
                         ListItem(
-                            headlineContent = { Text(failure.name, maxLines = 1) },
+                            headlineContent = { Text(failure.name, maxLines = 2) },
                             supportingContent = { Text(failure.message, color = StatusError) },
                         )
                     }

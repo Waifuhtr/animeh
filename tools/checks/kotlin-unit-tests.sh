@@ -105,6 +105,7 @@ SOURCES=(
   "android/app/src/main/java/com/animeh/app/novel/NovelMarkup.kt"
   "android/app/src/main/java/com/animeh/app/novel/EpubParser.kt"
   "android/app/src/main/java/com/animeh/app/novel/TextImporter.kt"
+  "android/app/src/main/java/com/animeh/app/data/repository/PageBatches.kt"
 )
 TESTS=(
   "android/app/src/test/java/com/animeh/app/player/ads/VastParserTest.kt"
@@ -112,6 +113,7 @@ TESTS=(
   "android/app/src/test/java/com/animeh/app/player/ads/AdPrefetchTest.kt"
   "android/app/src/test/java/com/animeh/app/novel/NovelMarkupTest.kt"
   "android/app/src/test/java/com/animeh/app/novel/EpubParserTest.kt"
+  "android/app/src/test/java/com/animeh/app/data/repository/PageBatchesTest.kt"
 )
 CLASSES=(
   "com.animeh.app.player.ads.VastParserTest"
@@ -119,6 +121,7 @@ CLASSES=(
   "com.animeh.app.player.ads.AdPrefetchTest"
   "com.animeh.app.novel.NovelMarkupTest"
   "com.animeh.app.novel.EpubParserTest"
+  "com.animeh.app.data.repository.PageBatchesTest"
 )
 
 FILES=()

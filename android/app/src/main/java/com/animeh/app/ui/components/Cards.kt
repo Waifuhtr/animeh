@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
@@ -18,6 +19,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +42,8 @@ fun WorkCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     width: androidx.compose.ui.unit.Dp = PosterWidth,
+    /** Off on a rail that is all one shelf already, where it says nothing. */
+    showKind: Boolean = true,
 ) {
     Column(
         modifier = modifier
@@ -57,17 +62,23 @@ fun WorkCard(
                     .background(SurfaceCard),
             )
 
-            // The status reads as a word in the top right: "is this finished"
-            // is the question someone scanning a shelf is actually asking, and
-            // a coloured dot never answered it.
-            StatusTag(
+            // Which shelf, top left; where the series stands, as a dot top
+            // right; how good, bottom left. The status used to be a word —
+            // "Devam ediyor" — and on a 128dp cover it was a third label
+            // fighting the artwork for the same corner. A dot says the same
+            // thing once its colours are known, and the page spells it out.
+            if (showKind) {
+                KindBadge(
+                    kind = work.kind,
+                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                )
+            }
+
+            StatusCornerDot(
                 status = work.status,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
             )
 
-            // Opposite corner rather than the other end of the same edge: on a
-            // 120dp poster the two do not both fit across the top, and side by
-            // side they overlapped.
             if (work.hasScore) {
                 ScoreBadge(
                     score = work.score,
@@ -107,6 +118,8 @@ fun ContinueCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val accent = kindAccent(item.workKind)
+
     Column(
         modifier = modifier
             .width(240.dp)
@@ -114,7 +127,7 @@ fun ContinueCard(
     ) {
         Box {
             AsyncImage(
-                model = item.thumbnailUrl,
+                model = item.thumbnailUrl.ifBlank { item.posterUrl },
                 contentDescription = item.workTitle,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -137,31 +150,95 @@ fun ContinueCard(
                     )
             )
 
-            Icon(
-                Icons.Filled.PlayArrow,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.align(Alignment.Center).size(40.dp),
-            )
+            Surface(
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = Color.Black.copy(alpha = 0.45f),
+                modifier = Modifier.align(Alignment.Center).size(48.dp),
+            ) {
+                Icon(
+                    if (item.isChapter) Icons.AutoMirrored.Filled.MenuBook else Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.padding(11.dp),
+                )
+            }
 
-            ProgressLine(
-                fraction = item.progress.fraction,
-                modifier = Modifier.align(Alignment.BottomCenter),
+            KindBadge(
+                kind = item.workKind,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+            )
+        }
+
+        // How far, as a bar you can see from across the room and a number
+        // that says what is left — the two things that decide whether this
+        // is a "finish it now" or a "later".
+        Spacer(Modifier.height(8.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(SurfaceOverlay),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(item.progress.fraction.coerceIn(0.02f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent),
             )
         }
 
         Spacer(Modifier.height(8.dp))
 
-        Text(
-            text = item.workTitle,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = item.workTitle,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            item.remainingLabel?.let { remaining ->
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = remaining,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accent,
+                    maxLines = 1,
+                )
+            }
+        }
         Text(
             text = item.subtitle,
             style = MaterialTheme.typography.labelSmall,
             color = TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Which shelf a work is on, as a small coloured word on its cover.
+ *
+ * The colour carries it at a glance; the word is there for the first few
+ * times, before the colours have been learned.
+ */
+@Composable
+fun KindBadge(kind: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(6.dp),
+        color = kindAccent(kind).copy(alpha = 0.92f),
+    ) {
+        Text(
+            text = kindLabel(kind),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = onKindAccent(kind),
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
 }
@@ -267,6 +344,35 @@ fun StatusDot(color: Color, modifier: Modifier = Modifier) {
 }
 
 /**
+ * Where a series stands, as a dot on a cover: yellow while it is coming out,
+ * green once finished, blue before it starts, nothing when unknown.
+ *
+ * Ringed in black so it reads on a yellow or green cover as well as a dark
+ * one; the word is its description, for TalkBack.
+ */
+@Composable
+fun StatusCornerDot(status: WorkStatus, modifier: Modifier = Modifier) {
+    val (tint, label) = when (status) {
+        WorkStatus.AIRING -> BadgeAiring to R.string.status_airing
+        WorkStatus.FINISHED -> BadgeFinished to R.string.status_finished
+        WorkStatus.UPCOMING -> BadgeUpcoming to R.string.status_upcoming
+        WorkStatus.UNKNOWN -> return
+    }
+    val description = stringResource(label)
+
+    Box(
+        modifier
+            .size(14.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(Color.Black.copy(alpha = 0.6f))
+            .padding(2.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(tint)
+            .semantics { contentDescription = description },
+    )
+}
+
+/**
  * Where a series stands, as a word.
  *
  * Nothing is drawn for an unknown status: a tag saying "bilinmiyor" is worse
@@ -316,6 +422,7 @@ fun WorkRail(
     onClick: (Work) -> Unit,
     loading: Boolean = false,
     modifier: Modifier = Modifier,
+    showKind: Boolean = true,
 ) {
     LazyRow(
         modifier = modifier,
@@ -335,7 +442,7 @@ fun WorkRail(
             // skeletons and the covers share one pool, and the first real
             // rail is built on top of slots shaped like placeholders.
             items(items = works, key = { it.id }, contentType = { "poster" }) { work ->
-                WorkCard(work = work, onClick = { onClick(work) })
+                WorkCard(work = work, onClick = { onClick(work) }, showKind = showKind)
             }
         }
     }

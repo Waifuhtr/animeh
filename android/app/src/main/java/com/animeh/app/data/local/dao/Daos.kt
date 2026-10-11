@@ -74,6 +74,7 @@ data class ContinueRow(
     val workTitle: String,
     val workSlug: String,
     val posterUrl: String,
+    val workKind: String = "",
 )
 
 @Dao
@@ -112,7 +113,8 @@ interface ProgressDao {
                p.updatedAt AS updatedAt,
                e.number AS episodeNumber, e.seasonNumber AS seasonNumber,
                e.title AS episodeTitle, e.thumbnailUrl AS thumbnailUrl,
-               w.title AS workTitle, w.slug AS workSlug, w.posterUrl AS posterUrl
+               w.title AS workTitle, w.slug AS workSlug, w.posterUrl AS posterUrl,
+               w.kind AS workKind
         FROM progress p
         INNER JOIN episodes e ON e.id = p.episodeId
         INNER JOIN works w ON w.id = p.workId

@@ -150,6 +150,7 @@ fun Work.toEntity(rail: String = "", railOrder: Int = 0): WorkEntity = WorkEntit
     totalEpisodes = totalEpisodes,
     durationSeconds = durationSeconds,
     adult = adult,
+    kind = kind,
     rail = rail,
     railOrder = railOrder,
 )
@@ -187,6 +188,7 @@ fun WorkEntity.toDomain(): Work = Work(
     totalEpisodes = totalEpisodes,
     durationSeconds = durationSeconds,
     adult = adult,
+    kind = kind.ifBlank { KIND_ANIME },
 )
 
 fun EpisodeEntity.toDomain(progress: Progress? = null): Episode = Episode(

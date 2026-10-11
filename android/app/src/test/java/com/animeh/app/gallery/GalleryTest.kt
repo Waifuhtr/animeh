@@ -103,11 +103,15 @@ class GalleryTest {
             )
         )
 
+        runBlocking { settingsStore.setIntroSeen() }
         launch()
         shot("01-ana-sayfa", "Ana sayfa", "Uygulama")
         step("02-ana-sayfa-romanlar", "Ana sayfa · manga ve roman rafları", "Uygulama") {
             scrollTo("Romanlar")
         }
+        launch()
+        step("08-ana-sayfa-manga", "Ana sayfa · Manga sekmesi", "Uygulama") { click("Manga") }
+        step("09-ana-sayfa-roman", "Ana sayfa · Roman sekmesi", "Uygulama") { click("Roman") }
 
         step("03-kesfet-anime", "Keşfet · Anime", "Uygulama") { tab("Keşfet") }
         step("04-kesfet-manga", "Keşfet · Manga", "Uygulama") { click("Manga") }
@@ -120,6 +124,10 @@ class GalleryTest {
         launch(workId = 11)
         shot("11-manga-detay", "Manga sayfası", "Sayfalar")
         step("12-manga-okuyucu", "Manga okuyucu", "Okuyucular") { click("Oku") }
+        step("12b-manga-okuyucu-bolum-sonu", "Manga okuyucu · bölüm sonu", "Okuyucular") { scrollTo("SONRAKİ BÖLÜM") }
+
+        launch(workId = 7)
+        shot("18-yetiskin-uyari", "Yetişkin içerik uyarısı", "Sayfalar")
 
         launch(workId = 21)
         shot("13-roman-detay", "Roman sayfası", "Sayfalar")
@@ -153,8 +161,17 @@ class GalleryTest {
     }
 
     @Test
+    fun firstLaunch() {
+        sessionStore.clear()
+        runBlocking { settingsStore.setIntroSeen(false) }
+        launch()
+        shot("00-tanitim", "İlk açılış tanıtımı", "Hesap")
+    }
+
+    @Test
     fun signedOut() {
         sessionStore.clear()
+        runBlocking { settingsStore.setIntroSeen() }
         launch()
         shot("30-ana-sayfa-misafir", "Ana sayfa · giriş yapmadan", "Hesap")
         step("31-giris", "Giriş", "Hesap") {
@@ -174,11 +191,18 @@ class GalleryTest {
         scenario = ActivityScenario.launch(intent)
 
         // Until the launch screen has gone: it lifts once the home feed has
-        // answered, and a picture of it is not a picture of the app.
-        val deadline = System.currentTimeMillis() + 15_000
-        while (System.currentTimeMillis() < deadline &&
+        // answered, and a picture of it is not a picture of the app. It is
+        // not composed the instant the activity starts, so first wait for it
+        // to appear, then for it to leave.
+        fun splashUp() = runCatching {
             compose.onAllNodes(hasText("yükleniyor", substring = true)).fetchSemanticsNodes().isNotEmpty()
-        ) {
+        }.getOrDefault(true)
+
+        val appear = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < appear && !splashUp()) settle(2)
+        val deadline = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < deadline && splashUp()) {
+            compose.mainClock.advanceTimeBy(500)
             settle(5)
         }
         settle()

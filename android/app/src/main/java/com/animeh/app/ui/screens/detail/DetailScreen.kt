@@ -90,7 +90,9 @@ fun DetailScreen(
     // Declining leaves the page, because the only thing left to do here is
     // read about something you just said you did not want to see.
     if (state.adultWarning) {
-        AdultWarningDialog(
+        AdultGate(
+            coverUrl = state.work.dataOrNull?.let { it.posterUrl.ifBlank { it.bannerUrl } }.orEmpty(),
+            title = state.work.dataOrNull?.displayTitle.orEmpty(),
             onDismiss = {
                 viewModel.dismissAdult()
                 onBack()
@@ -135,9 +137,7 @@ fun DetailScreen(
 
     Box(Modifier.fillMaxSize()) {
         when (val workState = state.work) {
-            is UiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                CircularProgressIndicator()
-            }
+            is UiState.Loading -> DetailSkeleton()
 
             is UiState.Error -> ErrorState(
                 error = workState.error,
@@ -280,6 +280,7 @@ fun DetailScreen(
                             WorkRail(
                                 works = state.similar,
                                 onClick = { onOpenWork(it.id) },
+                                showKind = false,
                             )
                         }
                     }
@@ -307,155 +308,46 @@ private fun DetailHeader(
     onFollow: () -> Unit,
     onPlay: () -> Unit,
 ) {
-    Box(Modifier.fillMaxWidth().height(340.dp)) {
-        AsyncImage(
-            model = work.bannerUrl.ifBlank { work.posterUrl },
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().background(SurfaceCard),
-        )
-
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.5f),
-                        0.5f to Color.Transparent,
-                        1f to MaterialTheme.colorScheme.background,
-                    )
-                )
-        )
-
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp),
-        ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White)
-        }
-
-        // Visible before anything is tapped, so the dialog is a confirmation
-        // rather than a surprise.
-        if (work.adult) {
-            Surface(
-                color = StatusError,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(14.dp),
-            ) {
-                Text(
-                    stringResource(R.string.adult_badge),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-        }
-
-        Row(
-            Modifier
-                .align(Alignment.BottomStart)
-                .padding(16.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            AsyncImage(
-                model = work.posterUrl,
-                contentDescription = work.displayTitle,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .width(104.dp)
-                    .height(152.dp)
-                    .clip(PosterShape)
-                    .background(SurfaceCard),
-            )
-
-            Spacer(Modifier.width(14.dp))
-
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = work.displayTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                if (work.titleEnglish.isNotBlank() && work.titleEnglish != work.title) {
-                    Text(
-                        text = work.titleEnglish,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (work.hasScore) {
-                        ScoreBadge(work.score)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(
-                        text = listOfNotNull(
-                            work.year.takeIf { it > 0 }?.toString(),
-                            work.format.takeIf { it.isNotBlank() }?.let { labels.label("format", it) },
-                            work.totalEpisodes.takeIf { it > 0 }?.let { "$it bölüm" },
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary,
-                    )
-                }
-            }
-        }
-    }
-
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Button(onClick = onPlay, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.detail_play))
-        }
-
-        FilledTonalIconButton(onClick = onFavorite) {
-            Icon(
+    WorkHero(
+        work = work,
+        onBack = onBack,
+        byline = work.studio,
+        meta = heroMeta(
+            work,
+            format = work.format.takeIf { it.isNotBlank() }?.let { labels.label("format", it) }.orEmpty(),
+            count = work.totalEpisodes.takeIf { it > 0 }?.let { "$it bölüm" },
+        ),
+        primaryLabel = stringResource(R.string.detail_play),
+        primaryIcon = Icons.Filled.PlayArrow,
+        onPrimary = onPlay,
+        actions = {
+            HeroIconButton(
                 if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                contentDescription = stringResource(
-                    if (isFavorite) R.string.detail_favorite_remove else R.string.detail_favorite_add
-                ),
-                tint = if (isFavorite) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                stringResource(if (isFavorite) R.string.detail_favorite_remove else R.string.detail_favorite_add),
+                active = isFavorite,
+                kind = work.kind,
+                onClick = onFavorite,
             )
-        }
-
-        FilledTonalIconButton(onClick = onWatchlist) {
-            Icon(
+            HeroIconButton(
                 if (inWatchlist) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                contentDescription = stringResource(
-                    if (inWatchlist) R.string.detail_watchlist_remove else R.string.detail_watchlist_add
-                ),
-                tint = if (inWatchlist) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                stringResource(if (inWatchlist) R.string.detail_watchlist_remove else R.string.detail_watchlist_add),
+                active = inWatchlist,
+                kind = work.kind,
+                onClick = onWatchlist,
             )
-        }
-
-        // The bell. Beside the heart rather than in a menu, because the moment
-        // to ask for it is the moment somebody decides they care about a
-        // series — which is the same moment they reach for the heart.
-        FilledTonalIconButton(onClick = onFollow) {
-            Icon(
+            // The bell. Beside the heart rather than in a menu, because the
+            // moment to ask for it is the moment somebody decides they care
+            // about a series — which is the same moment they reach for the
+            // heart.
+            HeroIconButton(
                 if (following) Icons.Filled.Notifications else Icons.Outlined.NotificationsNone,
-                contentDescription = stringResource(
-                    if (following) R.string.detail_follow_off else R.string.detail_follow_on
-                ),
-                tint = if (following) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                stringResource(if (following) R.string.detail_follow_off else R.string.detail_follow_on),
+                active = following,
+                kind = work.kind,
+                onClick = onFollow,
             )
-        }
-    }
+        },
+    )
 }
 
 @Composable
@@ -503,9 +395,6 @@ private fun MetaGrid(
             Spacer(Modifier.height(12.dp))
         }
 
-        if (work.studio.isNotBlank()) {
-            MetaRow(stringResource(R.string.detail_studio), work.studio)
-        }
         if (work.season.isNotBlank() && work.year > 0) {
             MetaRow(
                 stringResource(R.string.discover_season),

@@ -253,6 +253,10 @@ class CatalogRepository @Inject constructor(
         progressDao.continueWatching(CONTINUE_LIMIT).map { row ->
             ContinueItem(
                 workId = row.workId,
+                // Blank for a work cached before kinds were kept; opensAs
+                // then falls back to the page count, which is zero here, so
+                // the player — as before.
+                workKind = row.workKind,
                 workTitle = row.workTitle,
                 workSlug = row.workSlug,
                 posterUrl = row.posterUrl,

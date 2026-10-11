@@ -29,8 +29,8 @@ android {
         applicationId = "com.animeh.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.6.4"
+        versionCode = 6
+        versionName = "0.6.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

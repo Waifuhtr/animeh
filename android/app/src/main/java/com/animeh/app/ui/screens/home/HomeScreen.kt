@@ -3,6 +3,7 @@ package com.animeh.app.ui.screens.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -11,12 +12,16 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +47,10 @@ import com.animeh.app.ui.theme.StatusWarning
 import com.animeh.app.ui.theme.SurfaceCard
 import com.animeh.app.ui.theme.SurfaceOverlay
 import com.animeh.app.ui.theme.TextMuted
+import com.animeh.app.ui.theme.TextPrimary
 import com.animeh.app.ui.theme.TextSecondary
+import com.animeh.app.ui.theme.kindAccent
+import com.animeh.app.ui.theme.onKindAccent
 import java.util.Locale
 
 /**
@@ -52,6 +60,7 @@ import java.util.Locale
  * connection this app targets, six requests to draw one screen is six chances
  * to leave it half-populated.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     onWorkClick: (Work) -> Unit,
@@ -87,6 +96,24 @@ fun HomeScreen(
 
         is UiState.Success -> {
             val feed = current.data
+            var shelf by rememberSaveable { mutableStateOf(SHELF_ALL) }
+            val showAnime = shelf == SHELF_ALL || shelf == KIND_ANIME
+            val showManga = shelf == SHELF_ALL || shelf == KIND_MANGA
+            val showNovels = shelf == SHELF_ALL || shelf == KIND_NOVEL
+
+            // The slider follows the shelf. The feed's own hero is anime; on
+            // the other two the best-rated of their newest stand in for it.
+            val hero = remember(feed, shelf) {
+                when (shelf) {
+                    KIND_MANGA -> feed.manga.sortedByDescending { it.score }.take(HERO_SLIDES)
+                    KIND_NOVEL -> feed.novels.sortedByDescending { it.score }.take(HERO_SLIDES)
+                    else -> feed.hero
+                }
+            }
+            val continuing = remember(feed.continueWatching, shelf) {
+                if (shelf == SHELF_ALL) feed.continueWatching
+                else feed.continueWatching.filter { it.workKind == shelf }
+            }
 
             // Cut once rather than on every recomposition of the list body.
             val newEpisodes = remember(feed.latestEpisodes) { feed.latestEpisodes.take(NEW_EPISODE_ROWS) }
@@ -115,11 +142,18 @@ fun HomeScreen(
                     }
                 }
 
-                if (feed.hero.isNotEmpty()) {
-                    item(contentType = "hero") { HeroCarousel(feed.hero, onWorkClick, labels) }
+                stickyHeader(contentType = "shelves") {
+                    ShelfTabs(selected = shelf, onSelect = { shelf = it })
                 }
 
-                if (feed.continueWatching.isNotEmpty()) {
+                if (hero.isNotEmpty()) {
+                    // Keyed by shelf, so switching starts the slider at its
+                    // first slide rather than at whatever index the last
+                    // shelf's slider had reached.
+                    item(key = "hero-$shelf", contentType = "hero") { HeroCarousel(hero, onWorkClick, labels) }
+                }
+
+                if (continuing.isNotEmpty()) {
                     item(contentType = "header") { SectionHeader(stringResource(R.string.home_continue)) }
                     item(contentType = "continue-rail") {
                         LazyRow(
@@ -127,7 +161,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(
-                                items = feed.continueWatching,
+                                items = continuing,
                                 key = { it.episodeId },
                                 contentType = { "continue" },
                             ) { item ->
@@ -137,7 +171,7 @@ fun HomeScreen(
                     }
                 }
 
-                if (newEpisodes.isNotEmpty()) {
+                if (showAnime && newEpisodes.isNotEmpty()) {
                     item(contentType = "header") {
                         SectionHeader(
                             stringResource(R.string.home_new_episodes),
@@ -156,7 +190,7 @@ fun HomeScreen(
                 // Below the episodes rather than mixed into them: a row of
                 // video thumbnails and a row of manga covers are two
                 // different promises, and one list of both is neither.
-                if (newChapters.isNotEmpty()) {
+                if (showManga && newChapters.isNotEmpty()) {
                     item(contentType = "header") {
                         SectionHeader(
                             stringResource(R.string.home_new_chapters),
@@ -172,7 +206,7 @@ fun HomeScreen(
                     }
                 }
 
-                if (feed.manga.isNotEmpty()) {
+                if (showManga && feed.manga.isNotEmpty()) {
                     item(contentType = "header") {
                         SectionHeader(
                             stringResource(R.string.home_manga),
@@ -183,7 +217,7 @@ fun HomeScreen(
                 }
 
                 // The third shelf, in the same two rails as the manga's.
-                if (newNovelChapters.isNotEmpty()) {
+                if (showNovels && newNovelChapters.isNotEmpty()) {
                     item(contentType = "header") {
                         SectionHeader(
                             stringResource(R.string.home_new_novel_chapters),
@@ -199,7 +233,7 @@ fun HomeScreen(
                     }
                 }
 
-                if (feed.novels.isNotEmpty()) {
+                if (showNovels && feed.novels.isNotEmpty()) {
                     item(contentType = "header") {
                         SectionHeader(
                             stringResource(R.string.home_novels),
@@ -209,21 +243,21 @@ fun HomeScreen(
                     item(contentType = "work-rail") { WorkRail(feed.novels, onWorkClick) }
                 }
 
-                if (feed.popular.isNotEmpty()) {
+                if (showAnime && feed.popular.isNotEmpty()) {
                     item(contentType = "header") {
                         SectionHeader(stringResource(R.string.home_popular), onSeeAll = onSeeAll)
                     }
                     item(contentType = "work-rail") { WorkRail(feed.popular, onWorkClick) }
                 }
 
-                if (feed.airing.isNotEmpty()) {
+                if (showAnime && feed.airing.isNotEmpty()) {
                     item(contentType = "header") {
                         SectionHeader(stringResource(R.string.home_airing), onSeeAll = onSeeAll)
                     }
                     item(contentType = "work-rail") { WorkRail(feed.airing, onWorkClick) }
                 }
 
-                if (feed.recentlyAdded.isNotEmpty()) {
+                if (showAnime && feed.recentlyAdded.isNotEmpty()) {
                     item(contentType = "header") {
                         SectionHeader(stringResource(R.string.home_recently_added), onSeeAll = onSeeAll)
                     }
@@ -236,6 +270,70 @@ fun HomeScreen(
 
 /** How many of the newest episodes the home screen lists. */
 private const val NEW_EPISODE_ROWS = 6
+
+private const val HERO_SLIDES = 5
+
+/** The tab that shows all three shelves at once. */
+private const val SHELF_ALL = "all"
+
+/**
+ * The shelf switch at the top of the page.
+ *
+ * Pinned while the page scrolls: three shelves on one long page is a lot of
+ * scrolling past the two that are not wanted, and the switch is the way out.
+ * Each tab underlines in its shelf's colour, the same colour its covers and
+ * buttons carry further down.
+ */
+@Composable
+private fun ShelfTabs(selected: String, onSelect: (String) -> Unit) {
+    val tabs = listOf(
+        SHELF_ALL to stringResource(R.string.home_shelf_all),
+        KIND_ANIME to stringResource(R.string.home_shelf_anime),
+        KIND_MANGA to stringResource(R.string.home_shelf_manga),
+        KIND_NOVEL to stringResource(R.string.home_shelf_novel),
+    )
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        tabs.forEach { (key, label) ->
+            val active = key == selected
+            val accent = if (key == SHELF_ALL) MaterialTheme.colorScheme.primary else kindAccent(key)
+
+            Surface(
+                onClick = { onSelect(key) },
+                shape = RoundedCornerShape(50),
+                color = if (active) accent.copy(alpha = 0.16f) else SurfaceCard,
+                border = if (active) androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.7f)) else null,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (key != SHELF_ALL) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(accent)
+                        )
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (active) TextPrimary else TextSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun HeroCarousel(
@@ -305,6 +403,9 @@ private fun HeroCard(
     labels: Map<String, Map<String, String>>,
 ) {
     val card = SurfaceCard
+    val accent = kindAccent(work.kind)
+    val onAccent = onKindAccent(work.kind)
+    val reads = work.kind == KIND_MANGA || work.kind == KIND_NOVEL
 
     Box(
         Modifier
@@ -344,13 +445,13 @@ private fun HeroCard(
                 .padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 20.dp),
         ) {
             Surface(
-                color = MaterialTheme.colorScheme.primary,
+                color = accent,
                 shape = RoundedCornerShape(10.dp),
             ) {
                 Text(
                     stringResource(R.string.hero_new_episode),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = onAccent,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
@@ -405,14 +506,15 @@ private fun HeroCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     onClick = { onClick(work) },
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
                     shape = RoundedCornerShape(16.dp),
                     contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
                     modifier = Modifier.height(46.dp),
                 ) {
-                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
+                    Icon(if (reads) Icons.AutoMirrored.Filled.MenuBook else Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        stringResource(R.string.detail_play),
+                        stringResource(if (reads) R.string.detail_read else R.string.detail_play),
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -490,8 +592,23 @@ private fun AnnouncementBar(title: String, body: String) {
 
 @Composable
 private fun HomeSkeleton() {
+    // The same shapes the page will have, in the same places: the shelf
+    // switch, the slider card, then rails.
     LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Shimmer(Modifier.fillMaxWidth().height(420.dp)) }
+        item {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                repeat(4) { Shimmer(Modifier.width(76.dp).height(36.dp), RoundedCornerShape(50)) }
+            }
+        }
+        item {
+            Shimmer(
+                Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(340.dp),
+                RoundedCornerShape(24.dp),
+            )
+        }
         repeat(3) {
             item {
                 Column {

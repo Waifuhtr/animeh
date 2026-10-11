@@ -252,6 +252,11 @@
 
     <!-- Hero slider -->
     <string name="hero_new_episode">Yeni Bölüm</string>
+    <string name="home_shelf_all">Tümü</string>
+    <string name="home_shelf_anime">Anime</string>
+    <string name="home_shelf_manga">Manga</string>
+    <string name="home_shelf_novel">Roman</string>
+    <string name="detail_read">Oku</string>
     <string name="hero_details">Detaylar</string>
 
     <!-- Work status, shown as a tag on cards -->
@@ -367,6 +372,9 @@
     <string name="adult_warning_body">Bu anime yetişkin içerik barındırıyor. İzlemeye devam etmek istiyor musun?</string>
     <string name="adult_warning_continue">Devam et</string>
     <string name="adult_badge">18+</string>
+    <string name="adult_gate_body">Bu eser yetişkinlere yönelik içerik barındırıyor. Göstermek için dokun.</string>
+    <string name="adult_gate_reveal">Göster</string>
+    <string name="adult_gate_back">Geri dön</string>
 
     <!-- Admin: where clients connect -->
     <string name="admin_server">Sunucu adresi</string>

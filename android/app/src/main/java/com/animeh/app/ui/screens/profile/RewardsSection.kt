@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -183,9 +186,7 @@ private fun RankChip(label: String, rank: Int, theme: ProfileTheme, modifier: Mo
 /**
  * The free palette.
  *
- * Twelve swatches, three rows of four, laid out by hand rather than with a
- * grid: a `LazyVerticalGrid` inside a vertically scrolling column has to be
- * given a height, and twelve fixed items do not need one.
+ * Twelve swatches in one scrolling strip.
  */
 @Composable
 fun ThemePalette(
@@ -208,23 +209,36 @@ fun ThemePalette(
 
         Spacer(Modifier.height(12.dp))
 
-        ProfileThemes.chunked(4).forEach { row ->
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                row.forEach { option ->
-                    Swatch(
-                        option = option,
-                        selected = option.slug == selected,
-                        onClick = { onChoose(option.slug) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                // A short last row keeps the swatches the same size as the
-                // full rows above it, rather than stretching to fill.
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        // One strip rather than a block of three rows: the colour is a small
+        // choice made once, and it was taking a third of the profile to offer.
+        // The chosen one's name is written under the strip, so the others do
+        // not each need a label.
+        val chosen = ProfileThemes.firstOrNull { it.slug == selected }
+        val listState = rememberLazyListState(
+            initialFirstVisibleItemIndex = ProfileThemes.indexOfFirst { it.slug == selected }.coerceAtLeast(0).let { (it - 2).coerceAtLeast(0) },
+        )
+
+        LazyRow(
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
+        ) {
+            items(ProfileThemes, key = { it.slug }) { option ->
+                Swatch(
+                    option = option,
+                    selected = option.slug == selected,
+                    onClick = { onChoose(option.slug) },
+                )
             }
+        }
+
+        if (chosen != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                chosen.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = chosen.accent,
+            )
         }
     }
 }
@@ -234,35 +248,26 @@ private fun Swatch(
     option: ProfileTheme,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(option.accent)
-                .border(
-                    width = if (selected) 3.dp else 0.dp,
-                    color = if (selected) Color.White else Color.Transparent,
-                    shape = CircleShape,
-                )
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(22.dp))
-            }
+    // The ring sits outside the colour, with a gap, so the chosen swatch
+    // stays the same colour at the same size and is still plainly picked.
+    Box(
+        Modifier
+            .size(44.dp)
+            .border(
+                width = 2.dp,
+                color = if (selected) Color.White else Color.Transparent,
+                shape = CircleShape,
+            )
+            .padding(5.dp)
+            .clip(CircleShape)
+            .background(option.accent)
+            .clickable(onClickLabel = option.label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(Icons.Filled.Check, option.label, tint = Color.White, modifier = Modifier.size(18.dp))
         }
-
-        Spacer(Modifier.height(5.dp))
-
-        Text(
-            option.label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) AccentBright else TextMuted,
-            maxLines = 1,
-        )
     }
 }
 

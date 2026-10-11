@@ -233,3 +233,28 @@ fun formatWatched(seconds: Long): String {
         else -> "${seconds}sn"
     }
 }
+
+/**
+ * A list of people or rooms while it loads: a round picture and two lines,
+ * the shape most of the app's lists have, in place of a spinner in the
+ * middle of an empty page.
+ */
+@Composable
+fun ListSkeleton(rows: Int = 8, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        repeat(rows) {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Shimmer(Modifier.size(44.dp), androidx.compose.foundation.shape.CircleShape)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Shimmer(Modifier.fillMaxWidth(0.55f).height(14.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Shimmer(Modifier.fillMaxWidth(0.35f).height(10.dp))
+                }
+            }
+        }
+    }
+}

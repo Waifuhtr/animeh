@@ -1571,6 +1571,39 @@ step(
 	}
 );
 
+/* ── Pages stuck to an episode that is not a manga chapter ─────────── */
+
+step(
+	'anime bölümüne yapışmış sayfalar sayılmıyor',
+	static function (): void {
+		$anime = CatalogController::episode_payload( animeh_episode_row( array( 'work_kind' => 'anime', 'page_count' => 6 ) ) );
+		if ( 0 !== $anime['page_count'] ) {
+			throw new RuntimeException( 'anime bölümü sayfa sayısıyla gitti: ' . $anime['page_count'] );
+		}
+
+		$manga = CatalogController::episode_payload( animeh_episode_row( array( 'work_kind' => 'manga', 'page_count' => 6 ) ) );
+		if ( 6 !== $manga['page_count'] ) {
+			throw new RuntimeException( 'manga bölümünün sayfaları kayboldu' );
+		}
+
+		$history = CatalogController::history_payload(
+			array(
+				'work_id'          => 2,
+				'work_kind'        => 'anime',
+				'episode_id'       => 13,
+				'page_count'       => 2,
+				'position_seconds' => 300,
+				'duration_seconds' => 1440,
+				'completed'        => 0,
+				'updated_at'       => '2026-10-11 10:00:00',
+			)
+		);
+		if ( 0 !== $history['page_count'] ) {
+			throw new RuntimeException( 'devam et satırı sayfa sayısıyla gitti' );
+		}
+	}
+);
+
 echo "\n" . $passed . '/' . ( $passed + $failures ) . " kontrol geçti\n";
 
 exit( $failures > 0 ? 1 : 0 );

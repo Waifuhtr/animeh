@@ -1,5 +1,6 @@
 package com.animeh.app.ui.screens.social
 
+import com.animeh.app.ui.components.ListSkeleton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -117,11 +118,7 @@ fun RoomsScreen(
             HorizontalDivider(color = SurfaceOverlay)
 
             when {
-                state.loading && state.rooms.isEmpty() -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
+                state.loading && state.rooms.isEmpty() -> ListSkeleton()
 
                 state.error != null && state.rooms.isEmpty() -> {
                     ErrorState(

@@ -44,6 +44,9 @@ class AuthRepository @Inject constructor(
 
     val isSignedIn: Boolean get() = sessionStore.state.value is AuthState.SignedIn
 
+    /** The signed-in account's id, or null when nobody is. */
+    val currentUserId: Long? get() = sessionStore.state.value.user?.id
+
     /** Whether the app should draw admin UI. The server decides what it does. */
     val isAdmin: Boolean get() = sessionStore.state.value.isAdmin
 

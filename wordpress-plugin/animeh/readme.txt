@@ -55,6 +55,9 @@ tanımlayabilirsin.
 
 == Changelog ==
 
+= 0.6.4 =
+* Manga olmayan bir esere (anime, roman) yanlışlıkla bağlanmış sayfa kayıtları artık bölümün sayfa sayısı olarak gönderilmiyor. Uygulama bu sayıyı "okuyucuda aç" diye okuduğu için "Kaldığın yerden devam et" bazı animelerde bir manga bölümü açıyordu. Kayıtlar silinmedi.
+
 = 0.6.3 =
 * Manga sayfa yükleme: kullanılmayan her dosya nedeniyle birlikte yanıtta ve Yönetim → Loglar'da (MANGA_PAGES_UPLOAD). PHP'nin sessizce attığı dosyalar (max_file_uploads, upload_max_filesize, post_max_size) ayrıca tanınıyor.
 * `/admin/manga/upload-limits`: sunucunun tek istekte kabul ettiği dosya sayısı ve boyutlar.

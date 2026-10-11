@@ -1,5 +1,6 @@
 package com.animeh.app.ui.screens.social
 
+import com.animeh.app.ui.components.ListSkeleton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -95,9 +96,7 @@ fun FriendsScreen(
             }
 
             when (val current = state) {
-                is UiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    CircularProgressIndicator()
-                }
+                is UiState.Loading -> ListSkeleton()
 
                 is UiState.Error -> ErrorState(current.error, onRetry = viewModel::load)
 

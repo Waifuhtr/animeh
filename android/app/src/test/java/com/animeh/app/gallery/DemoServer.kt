@@ -89,6 +89,7 @@ class DemoServer {
             work(4, "anime", "Kayıp Şehrin Yankısı", "Echoes of the Lost City", listOf("Gizem", "Dram"), "TV", 8.4, 2025, 0xFF1E3A8A.toInt() to 0xFF9333EA.toInt()),
             work(5, "anime", "Rüzgarın Çocukları", "Children of the Wind", listOf("Macera", "Komedi"), "OVA", 7.5, 2022, 0xFFEA580C.toInt() to 0xFFFACC15.toInt()),
             work(6, "anime", "Sessiz Kılıç", "Silent Blade", listOf("Aksiyon", "Tarihi"), "TV", 8.9, 2025, 0xFF111827.toInt() to 0xFFDC2626.toInt()),
+            work(7, "anime", "Gece Yarısı Oteli", "Midnight Hotel", listOf("Dram", "Gizem"), "TV", 7.2, 2024, 0xFF831843.toInt() to 0xFF1E1B4B.toInt()) { copy(adult = true) },
             work(11, "manga", "Gece Kütüphanecisi", "The Night Librarian", listOf("Fantastik", "Gizem"), "Manga", 8.3, 2023, 0xFF312E81.toInt() to 0xFF14B8A6.toInt()) { copy(author = "Ayşe Kara", totalEpisodes = 42) },
             work(12, "manga", "Kırmızı Mürekkep", "Red Ink", listOf("Dram", "Okul"), "Manhwa", 7.8, 2024, 0xFF7F1D1D.toInt() to 0xFFF472B6.toInt()) { copy(author = "Min Seo", totalEpisodes = 88) },
             work(13, "manga", "Yıldız Avcıları", "Star Hunters", listOf("Bilim Kurgu", "Aksiyon"), "Manga", 8.0, 2022, 0xFF0C4A6E.toInt() to 0xFFA78BFA.toInt()) { copy(author = "Kenji Mori", totalEpisodes = 30) },

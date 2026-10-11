@@ -31,6 +31,7 @@ import com.animeh.app.data.prefs.AuthState
 import com.animeh.app.data.prefs.SessionStore
 import com.animeh.app.data.repository.AuthRepository
 import com.animeh.app.ui.navigation.AnimehApp
+import com.animeh.app.ui.screens.IntroOverlay
 import com.animeh.app.ui.screens.SplashOverlay
 import com.animeh.app.ui.screens.auth.BannedScreen
 import com.animeh.app.ui.theme.AnimehTheme
@@ -135,6 +136,14 @@ class MainActivity : ComponentActivity() {
                             workId = workId,
                             onWorkHandled = { workId = null },
                         )
+
+                        // The introduction, once, after the launch screen.
+                        // Assumed seen until the store says otherwise, so it
+                        // never flashes up for a moment on a later launch.
+                        val introSeen by settingsStore.introSeen.collectAsStateWithLifecycle(initialValue = true)
+                        if (!introSeen) {
+                            IntroOverlay(onStart = { scope.launch { settingsStore.setIntroSeen() } })
+                        }
 
                         SplashOverlay(ready = ready)
                     }

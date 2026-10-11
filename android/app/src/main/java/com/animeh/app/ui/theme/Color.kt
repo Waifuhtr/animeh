@@ -37,10 +37,22 @@ val StatusWarning = Color(0xFFFBBF24)
 val StatusError = Color(0xFFF87171)
 val StatusInfo = Color(0xFF60A5FA)
 
-// Airing badges on a card.
-val BadgeAiring = Color(0xFF34D399)
-val BadgeFinished = Color(0xFF8A8499)
+// Where a series stands, as the dot on its cover: yellow while it is still
+// coming out, green once it is finished, blue before it has started.
+val BadgeAiring = Color(0xFFFBBF24)
+val BadgeFinished = Color(0xFF34D399)
 val BadgeUpcoming = Color(0xFF60A5FA)
 
 // Dividers, kept low enough to read as a seam rather than a line.
 val DividerSubtle = Color(0x1AFFFFFF)
+
+// One colour per shelf, so a card, a tab or a button says which of the three
+// it belongs to before its label is read. Anime keeps the viewer's own accent
+// (see [kindAccent]); the other two are fixed.
+val MangaAccent = Color(0xFF2DD4BF)
+val MangaAccentDeep = Color(0xFF0F766E)
+val NovelAccent = Color(0xFFFBBF24)
+val NovelAccentDeep = Color(0xFFB45309)
+
+// What is written on a filled teal or amber: both are too light for white.
+val OnKindAccent = Color(0xFF0B0A10)

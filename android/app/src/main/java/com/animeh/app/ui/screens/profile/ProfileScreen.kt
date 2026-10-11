@@ -67,6 +67,20 @@ fun ProfileScreen(
     val wallet by viewModel.wallet.collectAsStateWithLifecycle()
     val themeSlug by viewModel.theme.collectAsStateWithLifecycle()
     val frame by viewModel.frame.collectAsStateWithLifecycle()
+    val avatarVersion by viewModel.avatarVersion.collectAsStateWithLifecycle()
+
+    // A file and a version together, so a replaced picture is not served
+    // from the memory cache under the old one's name.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val savedAvatar = remember(user.id, avatarVersion) {
+        viewModel.savedAvatar(user.id)?.let { file ->
+            coil.request.ImageRequest.Builder(context)
+                .data(file)
+                .memoryCacheKey("avatar-${user.id}-$avatarVersion")
+                .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+                .build()
+        }
+    }
 
     val theme = profileTheme(themeSlug)
 
@@ -104,7 +118,10 @@ fun ProfileScreen(
                     // was uploaded to: it is the same picture and it is
                     // already on this phone, so the change shows the moment it
                     // is made rather than a download later.
-                    avatarUrl = pendingAvatar ?: user.avatar,
+                    // Then the copy saved on this phone, then the address:
+                    // the saved one is there instantly and offline, where
+                    // the address may have expired and has to be fetched.
+                    avatarUrl = pendingAvatar ?: savedAvatar ?: user.avatar,
                     frame = frame,
                     size = 88.dp,
                     // One avatar, large, on a screen with nothing else moving:

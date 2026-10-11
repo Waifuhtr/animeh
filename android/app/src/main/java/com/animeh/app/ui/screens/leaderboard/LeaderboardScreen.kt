@@ -1,5 +1,6 @@
 package com.animeh.app.ui.screens.leaderboard
 
+import com.animeh.app.ui.components.ListSkeleton
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -106,10 +107,7 @@ fun LeaderboardScreen(
             }
 
             when {
-                state.loading && state.entries.isEmpty() ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
+                state.loading && state.entries.isEmpty() -> ListSkeleton()
 
                 state.error != null && state.entries.isEmpty() ->
                     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {

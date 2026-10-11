@@ -1,5 +1,6 @@
 package com.animeh.app.ui.screens.social
 
+import com.animeh.app.ui.components.ListSkeleton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +64,7 @@ fun RecommendScreen(
     AdminScaffold(title = "Arkadaşına öner", onBack = onBack) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (state.loading) {
-                Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                ListSkeleton()
                 return@Column
             }
 

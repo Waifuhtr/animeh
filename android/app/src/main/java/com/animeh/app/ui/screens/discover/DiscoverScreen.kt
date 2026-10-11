@@ -272,6 +272,8 @@ fun DiscoverScreen(
                         work = work,
                         onClick = { onWorkClick(work) },
                         width = GRID_POSTER_WIDTH,
+                        // The shelf is chosen at the top of this screen.
+                        showKind = false,
                     )
                 }
             }

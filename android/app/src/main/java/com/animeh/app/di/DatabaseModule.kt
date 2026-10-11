@@ -22,6 +22,7 @@ object DatabaseModule {
             // Every table is a cache of server state; a schema change is not
             // worth a migration nobody can test against real user data.
             // No-arg: the `dropAllTables` overload landed after Room 2.6.1.
+            .addMigrations(AnimehDatabase.MIGRATION_3_4)
             .fallbackToDestructiveMigration()
             .build()
 

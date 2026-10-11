@@ -13,6 +13,7 @@ import com.animeh.app.data.remote.dto.UserStatsDto
 import com.animeh.app.data.remote.dto.WalletDto
 import coil.imageLoader
 import coil.request.ImageRequest
+import com.animeh.app.data.local.AvatarStore
 import com.animeh.app.data.repository.AuthRepository
 import com.animeh.app.data.repository.RewardsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,7 +30,14 @@ class ProfileViewModel @Inject constructor(
     private val rewards: RewardsRepository,
     private val contentResolver: ContentResolver,
     @ApplicationContext private val context: Context,
+    private val avatars: AvatarStore,
 ) : ViewModel() {
+
+    /** Changes whenever the saved copy of the picture is replaced. */
+    val avatarVersion: StateFlow<Long> = avatars.version
+
+    /** The picture saved on this phone for [userId], drawn before any download. */
+    fun savedAvatar(userId: Long): java.io.File? = avatars.file(userId)
 
     private val _stats = MutableStateFlow<UserStatsDto?>(null)
     val stats: StateFlow<UserStatsDto?> = _stats.asStateFlow()
@@ -109,7 +117,12 @@ class ProfileViewModel @Inject constructor(
             _uploadingAvatar.value = false
 
             when (result) {
-                is AppResult.Success -> warm(result.data)
+                is AppResult.Success -> {
+                    // Kept as it is on the phone: next time the profile opens
+                    // it is drawn from this, not from a download.
+                    repository.currentUserId?.let { avatars.save(it, bytes!!, result.data) }
+                    warm(result.data)
+                }
                 // Nothing was stored, so nothing should look as though it was.
                 else -> _pendingAvatar.value = null
             }
@@ -142,6 +155,8 @@ class ProfileViewModel @Inject constructor(
             // A failed refresh leaves the cached user on screen rather than
             // blanking a profile that was perfectly readable a moment ago.
             (repository.refreshProfile() as? AppResult.Success)?.let {
+                // Fetched once per new picture, then kept; see AvatarStore.
+                launch { avatars.sync(it.data.user.id, it.data.user.avatar) }
                 _stats.value = it.data.stats
                 // Balance, rate and cosmetics arrive with the profile; the
                 // history and the three ranks are a second, heavier call, so

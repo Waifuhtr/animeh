@@ -106,6 +106,11 @@ class SettingsStore @Inject constructor(
         }
     }
 
+    /** Whether the one-page introduction has been seen. */
+    val introSeen: Flow<Boolean> = context.dataStore.data.map { it[KEY_INTRO_SEEN] == true }
+
+    suspend fun setIntroSeen(seen: Boolean = true) = edit { it[KEY_INTRO_SEEN] = seen }
+
     /** Series this viewer has already accepted the adult warning for. */
     val acknowledgedAdult: Flow<Set<Long>> = context.dataStore.data.map { prefs ->
         prefs[KEY_ADULT_OK].orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
@@ -203,6 +208,7 @@ class SettingsStore @Inject constructor(
         val KEY_DATA_SAVER = booleanPreferencesKey("data_saver")
         val KEY_WIFI_ONLY = booleanPreferencesKey("wifi_only_download")
         val KEY_NOTIFICATIONS = booleanPreferencesKey("notifications")
+        val KEY_INTRO_SEEN = booleanPreferencesKey("intro_seen")
 
         /**
          * Which flagged series this viewer has already said yes to.

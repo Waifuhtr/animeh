@@ -28,6 +28,7 @@ import javax.inject.Singleton
 class LocalAccountData @Inject constructor(
     @ApplicationContext context: Context,
     private val database: AnimehDatabase,
+    private val avatars: AvatarStore,
 ) {
 
     /**
@@ -42,6 +43,8 @@ class LocalAccountData @Inject constructor(
         database.progressDao().clear()
         database.libraryDao().clear()
         database.snapshotDao().clear()
+        // The account's own face, kept on the phone; just as personal.
+        avatars.clear()
         owner.edit().remove(KEY_OWNER).apply()
     }
 

@@ -75,8 +75,8 @@ import com.animeh.app.domain.Work
 import com.animeh.app.domain.WorkStatus
 import com.animeh.app.ui.components.EmptyState
 import com.animeh.app.ui.components.ErrorState
-import com.animeh.app.ui.theme.AccentBright
-import com.animeh.app.ui.theme.AccentPrimary
+import com.animeh.app.ui.components.Shimmer
+import com.animeh.app.ui.theme.NovelAccent
 import com.animeh.app.ui.theme.StatusSuccess
 import com.animeh.app.ui.theme.StatusWarning
 import com.animeh.app.ui.theme.SurfaceBase
@@ -152,9 +152,7 @@ internal fun NovelDetailContent(
     actions: NovelDetailActions,
 ) {
     when (val work = state.work) {
-        is UiState.Loading -> Box(Modifier.fillMaxSize().background(SurfaceBase), Alignment.Center) {
-            CircularProgressIndicator(color = AccentPrimary)
-        }
+        is UiState.Loading -> DetailSkeleton()
 
         is UiState.Error -> ErrorState(work.error, onRetry = actions.retry)
 
@@ -163,9 +161,6 @@ internal fun NovelDetailContent(
         is UiState.Success -> {
             val chapters = (state.episodes as? UiState.Success)?.data.orEmpty()
 
-            // Where to pick up: the first chapter not finished, after the last
-            // one touched. Starting over from chapter one on every visit is
-            // what a page without memory does.
             val resume = remember(chapters) { resumePoint(chapters) }
 
             LazyColumn(
@@ -173,29 +168,46 @@ internal fun NovelDetailContent(
                 contentPadding = PaddingValues(bottom = 32.dp),
             ) {
                 item(contentType = "cover") {
-                    BookCover(
-                        work = work.data,
-                        favourite = state.isFavorite,
+                    val novel = work.data
+                    WorkHero(
+                        work = novel,
                         onBack = onBack,
-                        onFavourite = actions.toggleFavorite,
-                        onRecommend = { onRecommend(work.data.id) },
+                        byline = novel.author,
+                        meta = heroMeta(novel, format = "", count = null),
+                        primaryLabel = readLabel(resume),
+                        primaryIcon = Icons.Filled.AutoStories,
+                        primaryEnabled = resume != null,
+                        onPrimary = { resume?.let { if (signedIn) onReadChapter(it.id) else onSignIn() } },
+                        actions = {
+                            HeroIconButton(
+                                if (state.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                "Favori",
+                                active = state.isFavorite,
+                                kind = novel.kind,
+                                onClick = actions.toggleFavorite,
+                            )
+                            HeroIconButton(
+                                if (state.inWatchlist) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                if (state.inWatchlist) "Okuma listesinden çıkar" else "Okuma listesine ekle",
+                                active = state.inWatchlist,
+                                kind = novel.kind,
+                                onClick = actions.toggleWatchlist,
+                            )
+                        },
+                        topActions = {
+                            IconButton(onClick = { onRecommend(novel.id) }) {
+                                Icon(Icons.AutoMirrored.Filled.Send, "Arkadaşına öner", tint = Color.White)
+                            }
+                        },
+                        // The book's own voice survives the shared layout:
+                        // a serif title and a cover with a spine.
+                        titleStyle = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif),
+                        book = true,
                     )
                 }
 
                 item(contentType = "facts") {
                     BookFacts(work.data, chapters)
-                }
-
-                item(contentType = "actions") {
-                    ReadActions(
-                        resume = resume,
-                        anyChapter = chapters.isNotEmpty(),
-                        bookmarked = state.inWatchlist,
-                        onRead = { chapter ->
-                            if (signedIn) onReadChapter(chapter.id) else onSignIn()
-                        },
-                        onBookmark = actions.toggleWatchlist,
-                    )
                 }
 
                 if (work.data.genres.isNotEmpty()) {
@@ -209,13 +221,13 @@ internal fun NovelDetailContent(
                                 Surface(
                                     color = Color.Transparent,
                                     shape = RoundedCornerShape(20.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, AccentPrimary.copy(alpha = 0.5f)),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, NovelAccent.copy(alpha = 0.5f)),
                                     modifier = Modifier.clickable { onGenreClick(genre, work.data.kind) },
                                 ) {
                                     Text(
                                         genre,
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = AccentBright,
+                                        color = NovelAccent,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                                     )
                                 }
@@ -255,7 +267,7 @@ internal fun NovelDetailContent(
                             )
                         }
                     }
-                    HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = AccentPrimary.copy(alpha = 0.25f))
+                    HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = NovelAccent.copy(alpha = 0.25f))
                 }
 
                 when (val episodes = state.episodes) {
@@ -267,10 +279,13 @@ internal fun NovelDetailContent(
                         )
                     }
 
-                    is UiState.Loading -> item(contentType = "loading") {
-                        Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        }
+                    is UiState.Loading -> items(5, contentType = { "chapter-skeleton" }) {
+                        Shimmer(
+                            Modifier
+                                .padding(horizontal = 20.dp, vertical = 8.dp)
+                                .fillMaxWidth()
+                                .height(40.dp)
+                        )
                     }
 
                     else -> item(contentType = "no-chapters") {
@@ -303,126 +318,10 @@ internal fun NovelDetailContent(
     }
 }
 
-/** The first unfinished chapter after the last one touched, or the first. */
-private fun resumePoint(chapters: List<Episode>): Episode? {
-    if (chapters.isEmpty()) return null
-
-    val lastTouched = chapters.indexOfLast { it.progress != null }
-    if (lastTouched < 0) return chapters.first()
-
-    val touched = chapters[lastTouched]
-    if (touched.progress?.completed != true) return touched
-
-    return chapters.getOrNull(lastTouched + 1) ?: touched
-}
-
-@Composable
-private fun BookCover(
-    work: Work,
-    favourite: Boolean,
-    onBack: () -> Unit,
-    onFavourite: () -> Unit,
-    onRecommend: () -> Unit,
-) {
-    Box(Modifier.fillMaxWidth().height(430.dp)) {
-        // The cover again, blurred, as the wall the book stands against.
-        AsyncImage(
-            model = work.bannerUrl.ifBlank { work.posterUrl },
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().blur(28.dp),
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.35f),
-                    0.6f to SurfaceBase.copy(alpha = 0.75f),
-                    1f to SurfaceBase,
-                )
-            )
-        )
-
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Geri", tint = Color.White)
-            }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onFavourite) {
-                Icon(
-                    if (favourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    "Favori",
-                    tint = if (favourite) AccentBright else Color.White,
-                )
-            }
-            IconButton(onClick = onRecommend) {
-                Icon(Icons.AutoMirrored.Filled.Send, "Arkadaşına öner", tint = Color.White)
-            }
-        }
-
-        Column(
-            Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // A book: the cover, with a darker strip down the left edge for
-            // the spine and a shadow under it.
-            Box(
-                Modifier
-                    .width(150.dp)
-                    .aspectRatio(2f / 3f)
-                    .shadow(18.dp, RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp, topStart = 2.dp, bottomStart = 2.dp))
-                    .clip(RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp, topStart = 2.dp, bottomStart = 2.dp))
-                    .background(SurfaceCard),
-            ) {
-                AsyncImage(
-                    model = work.posterUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .width(10.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                0f to Color.Black.copy(alpha = 0.45f),
-                                1f to Color.Transparent,
-                            )
-                        )
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            Text(
-                work.displayTitle,
-                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif),
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                textAlign = TextAlign.Center,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            if (work.author.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    work.author,
-                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic),
-                    color = AccentBright,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-/** Format, status, score, chapters and how long the whole thing reads. */
+/**
+ * Format, chapters and how long the whole thing reads. The score and status
+ * sit in the hero, as they do on every page.
+ */
 @Composable
 private fun BookFacts(work: Work, chapters: List<Episode>) {
     val minutes = chapters.sumOf { it.durationSeconds } / 60
@@ -432,18 +331,8 @@ private fun BookFacts(work: Work, chapters: List<Episode>) {
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         Fact(work.format.ifBlank { "Roman" }, "Tür")
-        Fact(
-            when (work.status) {
-                WorkStatus.AIRING -> "Devam ediyor"
-                WorkStatus.FINISHED -> "Tamamlandı"
-                WorkStatus.UPCOMING -> "Yakında"
-                WorkStatus.UNKNOWN -> "—"
-            },
-            "Durum",
-        )
-        if (work.score > 0) Fact(String.format("%.1f", work.score), "Puan", Icons.Filled.Star, StatusWarning)
         Fact(chapters.size.toString(), "Bölüm")
-        if (minutes > 0) Fact(readingTime(minutes), "Okuma", Icons.Filled.Schedule, AccentBright)
+        if (minutes > 0) Fact(readingTime(minutes), "Okuma", Icons.Filled.Schedule, NovelAccent)
     }
 }
 
@@ -472,58 +361,6 @@ private fun Fact(
             )
         }
         Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
-    }
-}
-
-@Composable
-private fun ReadActions(
-    resume: Episode?,
-    anyChapter: Boolean,
-    bookmarked: Boolean,
-    onRead: (Episode) -> Unit,
-    onBookmark: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Button(
-            onClick = { resume?.let(onRead) },
-            enabled = anyChapter && resume != null,
-            shape = RoundedCornerShape(26.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = AccentPrimary),
-            modifier = Modifier.weight(1f).height(52.dp),
-        ) {
-            Icon(Icons.Filled.AutoStories, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                when {
-                    resume == null -> "Henüz bölüm yok"
-                    resume.progress != null && resume.progress.completed.not() -> "Devam et · Bölüm ${resume.displayNumber}"
-                    resume.progress != null -> "Bölüm ${resume.displayNumber}'i oku"
-                    else -> "Okumaya başla"
-                },
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        Spacer(Modifier.width(12.dp))
-
-        Surface(
-            shape = CircleShape,
-            color = SurfaceCard,
-            modifier = Modifier.size(52.dp).clickable(onClick = onBookmark),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                    if (bookmarked) "Okuma listesinden çıkar" else "Okuma listesine ekle",
-                    tint = if (bookmarked) AccentBright else TextPrimary,
-                )
-            }
-        }
     }
 }
 
@@ -564,14 +401,14 @@ private fun TocRow(chapter: Episode, current: Boolean, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .background(if (current) AccentPrimary.copy(alpha = 0.08f) else Color.Transparent)
+            .background(if (current) NovelAccent.copy(alpha = 0.08f) else Color.Transparent)
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 chapter.displayNumber,
                 style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
-                color = if (current) AccentBright else TextMuted,
+                color = if (current) NovelAccent else TextMuted,
                 modifier = Modifier.width(44.dp),
             )
 
@@ -596,7 +433,7 @@ private fun TocRow(chapter: Episode, current: Boolean, onClick: () -> Unit) {
 
             when {
                 done -> Icon(Icons.Filled.CheckCircle, "Okundu", tint = StatusSuccess, modifier = Modifier.size(20.dp))
-                current -> Text("Burada", style = MaterialTheme.typography.labelSmall, color = AccentBright)
+                current -> Text("Burada", style = MaterialTheme.typography.labelSmall, color = NovelAccent)
             }
         }
 
@@ -605,7 +442,7 @@ private fun TocRow(chapter: Episode, current: Boolean, onClick: () -> Unit) {
             LinearProgressIndicator(
                 progress = { progress.fraction },
                 modifier = Modifier.fillMaxWidth().padding(start = 44.dp).height(2.dp).clip(RoundedCornerShape(1.dp)),
-                color = AccentPrimary,
+                color = NovelAccent,
                 trackColor = TextMuted.copy(alpha = 0.2f),
             )
         }

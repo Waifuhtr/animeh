@@ -104,11 +104,17 @@ const val KIND_NOVEL = "novel"
  *
  * Every rail, list and history row ends in one of three places — the player,
  * the manga reader or the novel reader — and this is the one rule for which.
+ *
+ * The work's kind decides whenever it is known. The page count is only a
+ * guess for a row that arrived without it: an anime episode that had manga
+ * pages attached to it by mistake used to open in the reader, so "devam et"
+ * on an anime dropped the viewer into somebody else's manga chapter.
  */
-fun opensAs(workKind: String, pageCount: Int = 0): String = when {
-    workKind == KIND_NOVEL -> KIND_NOVEL
-    workKind == KIND_MANGA || pageCount > 0 -> KIND_MANGA
-    else -> KIND_ANIME
+fun opensAs(workKind: String, pageCount: Int = 0): String = when (workKind) {
+    KIND_NOVEL -> KIND_NOVEL
+    KIND_MANGA -> KIND_MANGA
+    KIND_ANIME -> KIND_ANIME
+    else -> if (pageCount > 0) KIND_MANGA else KIND_ANIME
 }
 
 /**
@@ -290,6 +296,22 @@ data class ContinueItem(
     val displayNumber: String get() = numberLabel.ifBlank { episodeNumber.toString() }
 
     /**
+     * What is left, beside the title: minutes on an episode, a percentage on
+     * a chapter, where a page count or reading time is the whole and minutes
+     * would be a guess. Null when there is no length to measure against.
+     */
+    val remainingLabel: String?
+        get() {
+            if (progress.durationSeconds <= 0) return null
+            if (isChapter) {
+                val percent = (progress.fraction * 100).toInt()
+                return if (percent > 0) "%$percent" else null
+            }
+            val left = (progress.durationSeconds - progress.positionSeconds).coerceAtLeast(0)
+            return "${((left + 59) / 60).coerceAtLeast(1)} dk kaldı"
+        }
+
+    /**
      * The line under the title.
      *
      * A manga has no seasons and a chapter has no runtime, so "1. Sezon · 12.
@@ -298,10 +320,9 @@ data class ContinueItem(
      */
     val subtitle: String
         get() = if (workKind == KIND_NOVEL) {
-            // A novel's progress is reading time; how far through, in percent,
-            // is what a reader recognises.
-            val percent = (progress.fraction * 100).toInt()
-            if (percent > 0) "Bölüm $displayNumber · %$percent okundu" else "Bölüm $displayNumber"
+            // How far through, in percent, sits beside the title now
+            // ([remainingLabel]); saying it twice was one line too many.
+            episodeTitle.takeIf { it.isNotBlank() }?.let { "Bölüm $displayNumber · $it" } ?: "Bölüm $displayNumber"
         } else if (isChapter) {
             if (pageCount > 0) "Bölüm $displayNumber · $pageCount sayfa" else "Bölüm $displayNumber"
         } else {

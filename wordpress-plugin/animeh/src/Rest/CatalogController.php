@@ -693,7 +693,7 @@ final class CatalogController {
 			'published_at'     => (string) $episode['published_at'],
 			// Non-zero only on a manga chapter, which is how the app tells a
 			// thing to read from a thing to play without asking the work.
-			'page_count'       => (int) ( $episode['page_count'] ?? 0 ),
+			'page_count'       => self::chapter_pages( $episode ),
 			// Carried on rows that joined the work, so a rail can send a
 			// chapter to the reader and an episode to the player.
 			'work_kind'        => (string) ( $episode['work_kind'] ?? '' ),
@@ -729,6 +729,27 @@ final class CatalogController {
 	}
 
 	/**
+	 * A row's page count, as long as the row is a manga chapter.
+	 *
+	 * Pages attached to an anime episode or a novel chapter exist: an old
+	 * bug handed the app a season's id in place of a new chapter's, and the
+	 * pages uploaded next landed on whatever episode carried that number.
+	 * The app took "has pages" to mean "open the reader", so "devam et" on
+	 * such an anime opened somebody else's manga chapter. Those rows are not
+	 * deleted here, only no longer reported.
+	 *
+	 * @param array<string, mixed> $row Joined row; `work_kind` when the query joined the work.
+	 */
+	private static function chapter_pages( array $row ): int {
+		$kind = (string) ( $row['work_kind'] ?? '' );
+		if ( '' !== $kind && CatalogSchema::KIND_MANGA !== $kind ) {
+			return 0;
+		}
+
+		return (int) ( $row['page_count'] ?? 0 );
+	}
+
+	/**
 	 * A history row, as the continue-watching rail wants it.
 	 *
 	 * @param array<string, mixed> $row Joined row.
@@ -750,7 +771,7 @@ final class CatalogController {
 			'season_number'    => (int) ( $row['season_number'] ?? 1 ),
 			// How a manga row says how long it is. A chapter has no runtime,
 			// and "1. Sezon" means nothing on a shelf that has no seasons.
-			'page_count'       => (int) ( $row['page_count'] ?? 0 ),
+			'page_count'       => self::chapter_pages( $row ),
 			'episode_title'    => (string) ( $row['episode_title'] ?? '' ),
 			'thumbnail_url'    => (string) ( $row['thumbnail_url'] ?? '' ),
 			'position_seconds' => (int) $row['position_seconds'],

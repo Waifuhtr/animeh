@@ -40,6 +40,13 @@ data class WorkEntity(
     val durationSeconds: Int,
     /** Cached too: the warning has to appear offline as well as online. */
     val adult: Boolean = false,
+    /**
+     * "anime", "manga" or "novel"; blank on rows cached before it was kept.
+     * Without it a cached manga came back as an anime, and "devam et" built
+     * from the cache sent a chapter to the player.
+     */
+    @androidx.room.ColumnInfo(defaultValue = "")
+    val kind: String = "",
     /** Which home rail this row was last seen in, so a rail can be rebuilt offline. */
     val rail: String = "",
     val railOrder: Int = 0,

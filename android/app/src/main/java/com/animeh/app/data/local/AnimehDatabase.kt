@@ -31,7 +31,7 @@ import com.animeh.app.data.local.entity.*
         FontEntity::class,
         SnapshotEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AnimehDatabase : RoomDatabase() {
@@ -44,5 +44,16 @@ abstract class AnimehDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "animeh.db"
+
+        /**
+         * Version 4: `works.kind`. Written out rather than left to the
+         * destructive fallback, because that would also drop the one table
+         * that is not a cache — positions not yet sent to the server.
+         */
+        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE works ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
+            }
+        }
     }
 }

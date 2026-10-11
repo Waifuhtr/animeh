@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,7 +41,9 @@ import com.animeh.app.core.AppError
 import com.animeh.app.core.UiState
 import com.animeh.app.ui.components.ErrorState
 import com.animeh.app.ui.theme.AccentBright
-import com.animeh.app.ui.theme.AccentPrimary
+import com.animeh.app.ui.theme.MangaAccent
+import com.animeh.app.ui.theme.OnKindAccent
+import com.animeh.app.ui.theme.SurfaceCard
 import com.animeh.app.ui.theme.TextMuted
 import com.animeh.app.ui.theme.TextSecondary
 
@@ -105,6 +110,7 @@ fun ReaderScreen(
                     resumeAt = data.resumeAt,
                     onPage = viewModel::onPage,
                     onToggleChrome = { chromeVisible = !chromeVisible },
+                    onNext = { data.next?.let { onChapter(it.id) } },
                 )
 
                 AnimatedVisibility(
@@ -151,6 +157,7 @@ private fun Pages(
     resumeAt: Int,
     onPage: (Int) -> Unit,
     onToggleChrome: () -> Unit,
+    onNext: () -> Unit,
 ) {
     val listState = rememberLazyListState()
 
@@ -194,37 +201,98 @@ private fun Pages(
             ChapterEnd(
                 hasNext = state.next != null,
                 nextLabel = state.next?.label.orEmpty(),
+                cover = state.work?.posterUrl.orEmpty(),
+                onNext = onNext,
             )
         }
     }
 }
 
+/**
+ * The bottom of a chapter: the next one as a card to tap, right where the
+ * thumb already is. Reaching the end and then hunting for "Sonraki" in a bar
+ * that has hidden itself was the slow way on.
+ */
 @Composable
-private fun ChapterEnd(hasNext: Boolean, nextLabel: String) {
+private fun ChapterEnd(hasNext: Boolean, nextLabel: String, cover: String, onNext: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 40.dp, horizontal = 24.dp),
+            .padding(top = 32.dp, start = 16.dp, end = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            if (hasNext) "Bölüm bitti" else "Son bölüm",
+            if (hasNext) "Bölüm bitti" else "Şimdilik son bölüm",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = Color.White,
         )
 
+        Spacer(Modifier.height(16.dp))
+
         if (hasNext) {
-            Spacer(Modifier.height(6.dp))
+            Surface(
+                onClick = onNext,
+                shape = RoundedCornerShape(16.dp),
+                color = SurfaceCard,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AsyncImage(
+                        model = cover,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .width(52.dp)
+                            .height(74.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.Black),
+                    )
+
+                    Spacer(Modifier.width(14.dp))
+
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "SONRAKİ BÖLÜM",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MangaAccent,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            nextLabel,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(Modifier.width(10.dp))
+
+                    Surface(shape = CircleShape, color = MangaAccent, modifier = Modifier.size(44.dp)) {
+                        Icon(
+                            Icons.Filled.SkipNext,
+                            "Sonraki bölüm",
+                            tint = OnKindAccent,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            }
+        } else {
             Text(
-                "Sıradaki: $nextLabel",
+                "Yeni bölüm eklenince burada olacak.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 textAlign = TextAlign.Center,
             )
         }
 
-        Spacer(Modifier.height(80.dp))
+        Spacer(Modifier.height(120.dp))
     }
 }
 
@@ -298,9 +366,9 @@ private fun ReaderBottomBar(
             progress = { if (total > 0) page.toFloat() / total else 0f },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
+                .height(4.dp)
                 .clip(RoundedCornerShape(2.dp)),
-            color = AccentPrimary,
+            color = MangaAccent,
             trackColor = Color.White.copy(alpha = 0.15f),
         )
 
@@ -314,8 +382,10 @@ private fun ReaderBottomBar(
                 leading = true,
             )
 
+            // How far through and how much is left, which is what "4 / 18"
+            // made you work out.
             Text(
-                "$page / $total",
+                readerProgressLabel(page, total),
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White,
                 textAlign = TextAlign.Center,
@@ -360,4 +430,12 @@ private fun ChapterButton(
             Icon(Icons.Filled.SkipNext, null, tint = tint, modifier = Modifier.size(18.dp))
         }
     }
+}
+
+/** "%22 · 14 sayfa kaldı", or "Son sayfa" on the last one. */
+internal fun readerProgressLabel(page: Int, total: Int): String {
+    if (total <= 0) return ""
+    val at = page.coerceIn(1, total)
+    if (at == total) return "%100 · Son sayfa"
+    return "%${at * 100 / total} · ${total - at} sayfa kaldı"
 }

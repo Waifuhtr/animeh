@@ -265,6 +265,30 @@ class PartyGalleryTest {
         shot("58-basarim-acildi", "Başarım açıldı kartı", "Uygulama")
     }
 
+    private val update = com.animeh.app.data.remote.dto.AppUpdateDto(
+        latestVersion = "0.6.8",
+        url = "https://example.com/animeh-0.6.8.apk",
+        notes = "Başarım kartı yenilendi\nDavet penceresi yeni tasarımda\nHatalar düzeltildi",
+        help = com.animeh.app.gallery.HELP,
+    )
+
+    @Test
+    fun updateRequired() {
+        compose.setContent { Frame { com.animeh.app.ui.update.UpdateRequiredOverlay(update, "0.6.7") } }
+        settle()
+        shot("60-guncelleme-gerekli", "Zorunlu güncelleme ekranı", "Uygulama")
+        compose.onNodeWithText("Nasıl güncellenir?").performClick()
+        settle(10)
+        shot("61-guncelleme-nasil", "Zorunlu güncelleme · nasıl güncellenir", "Uygulama")
+    }
+
+    @Test
+    fun updateThanks() {
+        compose.setContent { Frame { com.animeh.app.ui.update.UpdateThanksDialog(update, onDismiss = {}) } }
+        settle()
+        shot("62-guncelleme-tesekkur", "Güncellemeden sonra teşekkür", "Uygulama")
+    }
+
     private fun settle(rounds: Int = 20) {
         repeat(rounds) {
             ShadowLooper.idleMainLooper()
@@ -298,3 +322,8 @@ class PartyGalleryTest {
         shots += "$name\t$group\t$title"
     }
 }
+
+internal const val HELP = "1. \"Güncelle\"ye bas; yeni sürüm (APK) indirilir.\n" +
+    "2. İndirme bitince bildirimden ya da İndirilenler klasöründen dosyayı aç.\n" +
+    "3. Telefon \"bilinmeyen uygulamalar\" için izin isterse Ayarlar'da tarayıcına izin ver ve geri dön.\n" +
+    "4. \"Güncelle\"ye bas. Eski sürümün üstüne kurulur; hesabın, listelerin ve ilerlemen silinmez."

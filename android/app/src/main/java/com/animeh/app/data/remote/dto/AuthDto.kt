@@ -211,10 +211,48 @@ data class ClientConfigDto(
     val registrationOpen: Boolean = true,
     @SerialName("site_name") val siteName: String = "",
     /** Empty when the operator has not set Firebase up. */
+    @Serializable(with = FirebaseConfigOrEmpty::class)
     val firebase: FirebaseConfigDto = FirebaseConfigDto(),
     /** Empty when advertising is off, which is the default. */
+    @Serializable(with = AdConfigOrEmpty::class)
     val ads: AdConfigDto = AdConfigDto(),
+    /** The newest app version; empty when no update is being required. */
+    @Serializable(with = AppUpdateOrEmpty::class)
+    val update: AppUpdateDto = AppUpdateDto(),
 )
+
+/**
+ * The newest app, where to get it, what changed and how to install it.
+ *
+ * An app older than [latestVersion] shows a screen it cannot get past until
+ * it is updated.
+ */
+@Serializable
+data class AppUpdateDto(
+    @SerialName("latest_version") val latestVersion: String = "",
+    val url: String = "",
+    val notes: String = "",
+    val help: String = "",
+) {
+    val isUsable: Boolean get() = latestVersion.isNotBlank() && url.isNotBlank()
+}
+
+/**
+ * An object that may arrive as `[]`.
+ *
+ * PHP encodes an empty array as a JSON list, and older plugins sent `"ads": []`
+ * when advertising was off — which failed the whole config, so an app on such
+ * a site never heard anything from it. Read as an empty object instead.
+ */
+open class ObjectOrEmpty<T : Any>(serializer: kotlinx.serialization.KSerializer<T>) :
+    kotlinx.serialization.json.JsonTransformingSerializer<T>(serializer) {
+    override fun transformDeserialize(element: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement =
+        if (element is kotlinx.serialization.json.JsonArray) kotlinx.serialization.json.JsonObject(emptyMap()) else element
+}
+
+object FirebaseConfigOrEmpty : ObjectOrEmpty<FirebaseConfigDto>(FirebaseConfigDto.serializer())
+object AdConfigOrEmpty : ObjectOrEmpty<AdConfigDto>(AdConfigDto.serializer())
+object AppUpdateOrEmpty : ObjectOrEmpty<AppUpdateDto>(AppUpdateDto.serializer())
 
 /**
  * What the player is told about advertising.

@@ -2941,3 +2941,21 @@ describe( 'FirebaseRules', static function (): void {
 		same( false, $room['$other']['.validate'] );
 	} );
 } );
+
+/* ── AppVersion ────────────────────────────────────────────────────────── */
+
+describe( 'AppVersion', static function (): void {
+
+	it( 'sürüm numarasını tanıyor, gerisini reddediyor', static function (): void {
+		same( '0.6.7', \Animeh\Support\AppVersion::normalise( ' v0.6.7 ' ) );
+		same( '1', \Animeh\Support\AppVersion::normalise( '1' ) );
+		same( '', \Animeh\Support\AppVersion::normalise( '0.6.7-debug' ) );
+		same( '', \Animeh\Support\AppVersion::normalise( 'yeni' ) );
+	} );
+
+	it( 'parça parça karşılaştırıyor', static function (): void {
+		ok( \Animeh\Support\AppVersion::compare( '0.6.10', '0.6.9' ) > 0 );
+		ok( \Animeh\Support\AppVersion::compare( '0.6.6', '0.6.7' ) < 0 );
+		same( 0, \Animeh\Support\AppVersion::compare( '0.7', '0.7.0' ) );
+	} );
+} );

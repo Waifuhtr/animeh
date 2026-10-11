@@ -585,7 +585,7 @@ final class AuthController {
 				// app be pointed at a project without a new build. Empty when
 				// the operator has not set Firebase up, which is how the app
 				// knows not to offer watch parties.
-				'firebase'          => \Animeh\Storage\FirebaseClient::client_config(),
+				'firebase'          => (object) \Animeh\Storage\FirebaseClient::client_config(),
 				// Same judgement, and for the same reason. A tag address is
 				// published by an ad network so that clients can request it,
 				// and serving it here is what lets the frequency, the
@@ -593,7 +593,14 @@ final class AuthController {
 				// switch inside the app would be a switch on one phone.
 				// Empty until an operator turns advertising on, and an app
 				// told nothing never asks anybody for an ad.
-				'ads'               => \Animeh\Storage\AdSettings::client_config(),
+				'ads'               => (object) \Animeh\Storage\AdSettings::client_config(),
+				// The newest app; an older one shows an update screen.
+				//
+				// All three are cast to objects: an empty PHP array encodes as
+				// `[]`, and the app reads these as objects — a list where an
+				// object was expected failed the whole response, so a site
+				// with advertising off sent apps nothing at all.
+				'update'            => (object) \Animeh\Storage\AppUpdateSettings::client_config(),
 			)
 		);
 	}

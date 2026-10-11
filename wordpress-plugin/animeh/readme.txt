@@ -55,6 +55,10 @@ tanımlayabilirsin.
 
 == Changelog ==
 
+= 0.6.6 =
+* Uygulama güncellemesi: Entegrasyonlar → Uygulama güncellemesi (en yeni sürüm, indirme bağlantısı, yenilikler, nasıl güncellenir). Daha eski uygulamalarda kapatılamayan güncelleme ekranı çıkar; `/config` içinde `update`.
+* `/config`: boş `firebase`, `ads` ve `update` bölümleri artık `[]` değil `{}` olarak gidiyor (reklam kapalıyken uygulama ayarları okuyamıyordu).
+
 = 0.6.5 =
 * Özel emojiler: Yönetim → Emojiler (toplu yükleme, hareketli GIF/WebP/APNG), `/emojis`, `/admin/emojis`. Sohbette, tepkilerde ve eleştirilerde `:ad:` olarak kullanılır.
 * Reklam öncesi not: metin ve süre Entegrasyonlar sayfasından; uygulamaya `ads.notice`, `ads.notice_seconds` olarak gider.

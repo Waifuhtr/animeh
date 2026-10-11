@@ -73,3 +73,25 @@ kurallarını Firebase'e yükle"** kutusunu işaretleyip kaydet (ayrıntı:
 - **Tam siyah tema:** Ayarlar → Görünüm.
 - **Ana ekran widget'ı:** "Animeh · Devam et". Son kaldığın bölüm; animede
   doğrudan oynatıcıyı, manga/romanda eserin sayfasını açar.
+
+## 6. Zorunlu uygulama güncellemesi (uygulama 0.6.8, eklenti 0.6.6)
+
+1. Yeni APK'yı derle ve bir yere yükle (aynı imzayla; yoksa eskinin üstüne kurulmaz).
+2. WordPress → Animeh → Entegrasyonlar → **Uygulama güncellemesi**:
+   - **Eski sürümleri güncellemeye zorla**: işaretle,
+   - **En yeni sürüm**: örneğin `0.6.9`,
+   - **İndirme bağlantısı**: APK'nın adresi,
+   - **Yenilikler**: her satır bir madde,
+   - **Nasıl güncellenir**: boş bırakırsan varsayılan adımlar.
+3. Kaydet. Bu sürümden eski uygulamalarda kapatılamayan, uyarı işaretli
+   güncelleme ekranı çıkar (geri tuşu çalışmaz, oynatıcı da kilitlenir).
+   "Güncelle" bağlantıyı açar; yanındaki **Nasıl güncellenir?** adımları
+   gösterir. Uygulama ayarları açılışta ve uygulama her öne geldiğinde (en
+   fazla 10 dakikada bir) sorar; son cevap telefonda saklandığı için
+   internetsiz açılışta da ekran çıkar.
+4. Yeni sürümü kuran kullanıcıya ilk açılışta bir kez **teşekkür** penceresi
+   ve yenilikler gösterilir.
+
+Not: Bu özellik 0.6.8 ile geldi. 0.6.8'den eski telefonlar ekranı göremez;
+onlara 0.6.8'i bir kez elle kurdurmak gerekir. Sonraki her sürümde bu
+ekran kendiliğinden çıkar.

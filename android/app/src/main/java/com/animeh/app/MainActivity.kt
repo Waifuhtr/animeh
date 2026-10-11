@@ -36,6 +36,7 @@ import com.animeh.app.ui.screens.SplashOverlay
 import com.animeh.app.ui.screens.auth.BannedScreen
 import com.animeh.app.ui.theme.AnimehTheme
 import com.animeh.app.ui.theme.profileTheme
+import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -56,6 +57,11 @@ class MainActivity : ComponentActivity() {
 
     /** Cards for badges just earned. */
     @Inject lateinit var achievements: com.animeh.app.domain.AchievementCenter
+
+    /** Whether this app is too old to go on, and the thank-you after updating. */
+    @Inject lateinit var updateGate: com.animeh.app.domain.UpdateGate
+
+    @Inject lateinit var serverConfig: com.animeh.app.data.repository.ServerConfigRepository
 
     /** The code this activity was opened with, if it was. */
     private var pendingRoomCode: String? = null
@@ -158,15 +164,37 @@ class MainActivity : ComponentActivity() {
 
                         SplashOverlay(ready = ready)
 
-                        // A badge just earned, once the app is on screen.
-                        if (ready && introSeen) {
-                            com.animeh.app.ui.achievement.AchievementHost(achievements)
+                        val update by updateGate.required.collectAsStateWithLifecycle()
+                        val thanks by updateGate.thanks.collectAsStateWithLifecycle()
+
+                        val required = update
+                        if (required != null) {
+                            // Over everything, launch screen included: there is
+                            // nothing behind it this version may be used for.
+                            com.animeh.app.ui.update.UpdateRequiredOverlay(required, updateGate.current)
+                        } else {
+                            val thankYou = thanks
+                            if (ready && thankYou != null) {
+                                com.animeh.app.ui.update.UpdateThanksDialog(thankYou, onDismiss = updateGate::thanksShown)
+                            } else if (ready && introSeen) {
+                                // A badge just earned, once the app is on screen.
+                                com.animeh.app.ui.achievement.AchievementHost(achievements)
+                            }
                         }
                     }
                 }
             }
             }
         }
+    }
+
+    /**
+     * Back at the front: ask the server again (at most every ten minutes), so
+     * a new version reaches phones that keep the app open for days.
+     */
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch { serverConfig.refreshIfStale() }
     }
 
     /**

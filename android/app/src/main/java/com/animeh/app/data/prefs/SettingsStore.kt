@@ -119,6 +119,18 @@ class SettingsStore @Inject constructor(
     suspend fun setSeenBadges(userId: Long, ids: Set<String>) =
         edit { it[stringSetPreferencesKey("badges_seen_$userId")] = ids }
 
+    /** The required update last heard of, as JSON; null when none. */
+    val pendingUpdate: Flow<String?> = context.dataStore.data.map { it[KEY_PENDING_UPDATE] }
+
+    suspend fun setPendingUpdate(value: String?) = edit {
+        if (value == null) it.remove(KEY_PENDING_UPDATE) else it[KEY_PENDING_UPDATE] = value
+    }
+
+    /** The version that ran last time; null on the very first launch. */
+    val lastVersion: Flow<String?> = context.dataStore.data.map { it[KEY_LAST_VERSION] }
+
+    suspend fun setLastVersion(value: String) = edit { it[KEY_LAST_VERSION] = value }
+
     /** Whether the one-page introduction has been seen. */
     val introSeen: Flow<Boolean> = context.dataStore.data.map { it[KEY_INTRO_SEEN] == true }
 
@@ -223,6 +235,8 @@ class SettingsStore @Inject constructor(
         val KEY_NOTIFICATIONS = booleanPreferencesKey("notifications")
         val KEY_INTRO_SEEN = booleanPreferencesKey("intro_seen")
         val KEY_AMOLED = booleanPreferencesKey("amoled")
+        val KEY_PENDING_UPDATE = stringPreferencesKey("pending_update")
+        val KEY_LAST_VERSION = stringPreferencesKey("last_version")
 
         /**
          * Which flagged series this viewer has already said yes to.

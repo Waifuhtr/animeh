@@ -19,6 +19,7 @@ namespace Animeh\Admin;
 use Animeh\Rest\AppLinks;
 use Animeh\Rest\AppPage;
 use Animeh\Storage\AdSettings;
+use Animeh\Storage\AppUpdateSettings;
 use Animeh\Rest\AuthController;
 use Animeh\Rest\Permissions;
 use Animeh\Storage\FirebaseClient;
@@ -215,6 +216,53 @@ final class IntegrationsPage {
 							<p class="description">
 								<?php esc_html_e( 'Birlikte izlemedeki tepkiler, ortak reklam arası ve "Hazır mısın?" geri sayımı yeni kurallar ister. İşaretleyip kaydedersen servis hesabıyla Realtime Database kuralları güncellenir (mevcut kuralların yerine geçer). İstersen aynı kuralları docs/07-firebase-kurulumu.md içinden elle de yapıştırabilirsin.', 'animeh' ); ?>
 							</p>
+						</td>
+					</tr>
+				</table>
+
+				<?php $update = AppUpdateSettings::load(); ?>
+				<h2><?php esc_html_e( 'Uygulama güncellemesi', 'animeh' ); ?></h2>
+				<p class="description">
+					<?php esc_html_e( 'Yeni bir APK yayınladığında sürümünü ve indirme bağlantısını buraya yaz. Bu sürümden eski uygulamalarda kapatılamayan bir güncelleme ekranı çıkar; "Güncelle" bu bağlantıyı açar ve kullanıcı yeni sürümü eskisinin üstüne kurar. Güncelleyen kullanıcıya bir kez teşekkür mesajı gösterilir.', 'animeh' ); ?>
+				</p>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Durum', 'animeh' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="update_enabled" value="1" <?php checked( $update['enabled'] ); ?>>
+								<?php esc_html_e( 'Eski sürümleri güncellemeye zorla', 'animeh' ); ?>
+							</label>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="animeh-update-version"><?php esc_html_e( 'En yeni sürüm', 'animeh' ); ?></label></th>
+						<td>
+							<input type="text" id="animeh-update-version" name="update_version" class="regular-text"
+								value="<?php echo esc_attr( $update['version'] ); ?>" placeholder="0.6.7">
+							<p class="description"><?php esc_html_e( 'Uygulamanın Ayarlar ekranında görünen sürüm numarası, örneğin 0.6.7.', 'animeh' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="animeh-update-url"><?php esc_html_e( 'İndirme bağlantısı', 'animeh' ); ?></label></th>
+						<td>
+							<input type="url" id="animeh-update-url" name="update_url" class="large-text"
+								value="<?php echo esc_attr( $update['url'] ); ?>" placeholder="https://…/animeh-0.6.7.apk">
+							<p class="description"><?php esc_html_e( 'APK dosyasının ya da indirme sayfasının adresi. Yeni APK aynı imzayla derlenmiş olmalı, yoksa eskisinin üstüne kurulmaz.', 'animeh' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="animeh-update-notes"><?php esc_html_e( 'Yenilikler', 'animeh' ); ?></label></th>
+						<td>
+							<textarea id="animeh-update-notes" name="update_notes" class="large-text" rows="4"><?php echo esc_textarea( $update['notes'] ); ?></textarea>
+							<p class="description"><?php esc_html_e( 'Güncelleme ekranında ve teşekkür mesajında gösterilir. Her satır bir madde olur.', 'animeh' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="animeh-update-help"><?php esc_html_e( 'Nasıl güncellenir', 'animeh' ); ?></label></th>
+						<td>
+							<textarea id="animeh-update-help" name="update_help" class="large-text" rows="5"><?php echo esc_textarea( $update['help'] ); ?></textarea>
+							<p class="description"><?php esc_html_e( '"Güncelle" düğmesinin yanında gösterilen yardım yazısı. Boş bırakırsan varsayılan adımlar kullanılır.', 'animeh' ); ?></p>
 						</td>
 					</tr>
 				</table>
@@ -538,6 +586,25 @@ final class IntegrationsPage {
 
 		if ( $firebase instanceof WP_Error ) {
 			$notices[] = array( 'type' => 'error', 'text' => $firebase->get_error_message() );
+		}
+
+		$update = AppUpdateSettings::save(
+			array(
+				'enabled' => isset( $_POST['update_enabled'] ),
+				'version' => isset( $_POST['update_version'] ) ? sanitize_text_field( wp_unslash( $_POST['update_version'] ) ) : '',
+				'url'     => isset( $_POST['update_url'] ) ? (string) wp_unslash( $_POST['update_url'] ) : '',
+				'notes'   => isset( $_POST['update_notes'] ) ? (string) wp_unslash( $_POST['update_notes'] ) : '',
+				'help'    => isset( $_POST['update_help'] ) ? (string) wp_unslash( $_POST['update_help'] ) : '',
+			)
+		);
+
+		// A switch that is on but cannot do anything says so, rather than
+		// looking like the app ignored it.
+		if ( $update['enabled'] && ( '' === $update['version'] || '' === $update['url'] ) ) {
+			$notices[] = array(
+				'type' => 'error',
+				'text' => __( 'Güncelleme açık ama sürüm numarası ya da indirme bağlantısı geçersiz. İkisi de doğru girilene kadar güncelleme ekranı çıkmaz.', 'animeh' ),
+			);
 		}
 
 		if ( isset( $_POST['firebase_push_rules'] ) ) {

@@ -42,6 +42,8 @@ class AnimehApplication : Application(), ImageLoaderFactory {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Inject lateinit var updateGate: com.animeh.app.domain.UpdateGate
+
     override fun onCreate() {
         super.onCreate()
 
@@ -55,6 +57,10 @@ class AnimehApplication : Application(), ImageLoaderFactory {
         // moment every phone finds out — see ServerConfigRepository for why it
         // has to be asked rather than told.
         scope.launch {
+            // The kept answer about updates first: an app opened offline that
+            // was told last time it is too old is still too old.
+            updateGate.restore()
+
             serverConfig.refresh()
 
             // What the account is allowed to do, asked once on the way in and

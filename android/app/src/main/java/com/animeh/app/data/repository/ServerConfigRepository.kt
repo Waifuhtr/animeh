@@ -35,7 +35,21 @@ class ServerConfigRepository @Inject constructor(
     private val settingsStore: SettingsStore,
     private val firebase: FirebaseGate,
     private val ads: AdGate,
+    private val updates: com.animeh.app.domain.UpdateGate,
 ) {
+
+    private var lastRefresh = 0L
+
+    /**
+     * [refresh], unless it ran in the last ten minutes. Called whenever the
+     * app comes back to the front, so a new version reaches phones that keep
+     * the app open for days, not only ones that start it again.
+     */
+    suspend fun refreshIfStale() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastRefresh != 0L && now - lastRefresh < 10 * 60_000L) return
+        refresh()
+    }
 
     /**
      * Ask where to connect, and move if the answer differs.
@@ -56,6 +70,12 @@ class ServerConfigRepository @Inject constructor(
             ApiErrorMapper.call { publicApi.clientConfig() }
 
         if (result !is AppResult.Success) return false
+
+        lastRefresh = android.os.SystemClock.elapsedRealtime()
+
+        // Whether this app is too old to go on: first, because it decides
+        // what the viewer sees at all.
+        updates.configure(result.data.update)
 
         // Firebase first: watch parties should light up on this launch rather
         // than the one after, and the config is in the same response.

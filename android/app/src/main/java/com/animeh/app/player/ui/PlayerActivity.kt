@@ -69,6 +69,8 @@ class PlayerActivity : ComponentActivity() {
 
     @javax.inject.Inject lateinit var emojiRepository: com.animeh.app.data.repository.EmojiRepository
 
+    @javax.inject.Inject lateinit var updateGate: com.animeh.app.domain.UpdateGate
+
     /** The episode this screen has been asked to play, most recent last. */
     private val request = mutableStateOf(PlayRequest())
 
@@ -129,6 +131,11 @@ class PlayerActivity : ComponentActivity() {
                         onBack = { finish() },
                         onRequestLandscape = ::setFullscreen,
                     )
+
+                    // The player can be opened straight from a widget or a
+                    // notification, so it holds an outdated app back too.
+                    val update by updateGate.required.collectAsStateWithLifecycle()
+                    update?.let { com.animeh.app.ui.update.UpdateRequiredOverlay(it, updateGate.current) }
                 }
             }
         }

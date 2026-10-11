@@ -40,8 +40,11 @@ import com.animeh.app.ui.theme.TextMuted
 fun FriendsScreen(
     onBack: () -> Unit,
     onOpenProfile: (Long) -> Unit,
+    /** A series from the activity feed. */
+    onOpenWork: (Long) -> Unit = {},
     viewModel: FriendsViewModel = hiltViewModel(),
 ) {
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val handle by viewModel.handle.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
@@ -71,6 +74,16 @@ fun FriendsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
+            TabRow(selectedTabIndex = tab) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.friends_title)) })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Etkinlik") })
+            }
+
+            if (tab == 1) {
+                com.animeh.app.ui.screens.insights.ActivityFeed(onOpenWork = onOpenWork)
+                return@Column
+            }
+
             Row(
                 Modifier.fillMaxWidth().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,

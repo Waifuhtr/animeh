@@ -52,55 +52,174 @@ Bu adres eklentideki **Realtime Database adresi** alanına gidiyor.
 
 ### Güvenlik kuralları
 
-**Kurallar** sekmesine geç ve içindekini tamamen aşağıdakiyle değiştir:
+**En kolayı (eklenti 0.6.5 ve sonrası):** WordPress → Animeh → Entegrasyonlar →
+Firebase bölümünde **"Kaydederken oda kurallarını Firebase'e yükle"** kutusunu
+işaretleyip **Kaydet**'e bas. Eklenti, bildirimler için verdiğin servis hesabıyla
+aşağıdaki kuralları kendisi yükler. Tepkiler, ortak reklam arası ve "Hazır mısın?"
+geri sayımı bu kurallar olmadan çalışmaz (sohbet ve senkron eskisi gibi çalışır).
+
+Elle yapmak istersen: **Kurallar** sekmesine geç ve içindekini tamamen aşağıdakiyle
+değiştir:
 
 ```json
 {
-  "rules": {
-    "rooms": {
-      "$code": {
-        ".read": "auth == null",
-        ".write": "auth == null",
-
-        "state": {
-          ".validate": "newData.hasChildren(['positionMs', 'playing', 'by'])",
-          "positionMs": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-          "playing":    { ".validate": "newData.isBoolean()" },
-          "by":         { ".validate": "newData.isString() && newData.val().length <= 32" },
-          "at":         { ".validate": "newData.isNumber()" },
-          "episodeId":  { ".validate": "newData.isNumber()" },
-          "$other":     { ".validate": false }
+    "rules": {
+        "rooms": {
+            "$code": {
+                ".read": "auth == null",
+                ".write": "auth == null",
+                "state": {
+                    ".validate": "newData.hasChildren(['positionMs', 'playing', 'by'])",
+                    "positionMs": {
+                        ".validate": "newData.isNumber() && newData.val() >= 0"
+                    },
+                    "playing": {
+                        ".validate": "newData.isBoolean()"
+                    },
+                    "by": {
+                        ".validate": "newData.isString() && newData.val().length <= 32"
+                    },
+                    "at": {
+                        ".validate": "newData.isNumber()"
+                    },
+                    "episodeId": {
+                        ".validate": "newData.isNumber()"
+                    },
+                    "$other": {
+                        ".validate": false
+                    }
+                },
+                "members": {
+                    "$uid": {
+                        ".validate": "newData.hasChildren(['uid', 'name'])",
+                        "uid": {
+                            ".validate": "newData.isString() && newData.val().length <= 32"
+                        },
+                        "name": {
+                            ".validate": "newData.isString() && newData.val().length <= 64"
+                        },
+                        "avatar": {
+                            ".validate": "newData.isString() && newData.val().length <= 512"
+                        },
+                        "at": {
+                            ".validate": "newData.isNumber()"
+                        },
+                        "$other": {
+                            ".validate": false
+                        }
+                    }
+                },
+                "chat": {
+                    "$message": {
+                        ".validate": "newData.hasChildren(['uid', 'name', 'text'])",
+                        "uid": {
+                            ".validate": "newData.isString() && newData.val().length <= 32"
+                        },
+                        "name": {
+                            ".validate": "newData.isString() && newData.val().length <= 64"
+                        },
+                        "avatar": {
+                            ".validate": "newData.isString() && newData.val().length <= 512"
+                        },
+                        "text": {
+                            ".validate": "newData.isString() && newData.val().length <= 500"
+                        },
+                        "at": {
+                            ".validate": "newData.isNumber()"
+                        },
+                        "$other": {
+                            ".validate": false
+                        }
+                    }
+                },
+                "reactions": {
+                    "$reaction": {
+                        ".validate": "newData.hasChildren(['uid', 'emoji'])",
+                        "uid": {
+                            ".validate": "newData.isString() && newData.val().length <= 32"
+                        },
+                        "name": {
+                            ".validate": "newData.isString() && newData.val().length <= 64"
+                        },
+                        "emoji": {
+                            ".validate": "newData.isString() && newData.val().length <= 40"
+                        },
+                        "at": {
+                            ".validate": "newData.isNumber()"
+                        },
+                        "$other": {
+                            ".validate": false
+                        }
+                    }
+                },
+                "ad": {
+                    ".validate": "newData.hasChildren(['id', 'by'])",
+                    "id": {
+                        ".validate": "newData.isString() && newData.val().length <= 40"
+                    },
+                    "by": {
+                        ".validate": "newData.isString() && newData.val().length <= 32"
+                    },
+                    "at": {
+                        ".validate": "newData.isNumber()"
+                    },
+                    "positionMs": {
+                        ".validate": "newData.isNumber()"
+                    },
+                    "episodeId": {
+                        ".validate": "newData.isNumber()"
+                    },
+                    "done": {
+                        "$uid": {
+                            ".validate": "newData.isBoolean()"
+                        }
+                    },
+                    "$other": {
+                        ".validate": false
+                    }
+                },
+                "ready": {
+                    ".validate": "newData.hasChildren(['id', 'by'])",
+                    "id": {
+                        ".validate": "newData.isString() && newData.val().length <= 40"
+                    },
+                    "by": {
+                        ".validate": "newData.isString() && newData.val().length <= 32"
+                    },
+                    "name": {
+                        ".validate": "newData.isString() && newData.val().length <= 64"
+                    },
+                    "at": {
+                        ".validate": "newData.isNumber()"
+                    },
+                    "positionMs": {
+                        ".validate": "newData.isNumber()"
+                    },
+                    "episodeId": {
+                        ".validate": "newData.isNumber()"
+                    },
+                    "ok": {
+                        "$uid": {
+                            ".validate": "newData.isBoolean()"
+                        }
+                    },
+                    "go": {
+                        ".validate": "newData.isNumber()"
+                    },
+                    "$other": {
+                        ".validate": false
+                    }
+                },
+                "$other": {
+                    ".validate": false
+                }
+            }
         },
-
-        "members": {
-          "$uid": {
-            ".validate": "newData.hasChildren(['uid', 'name'])",
-            "uid":    { ".validate": "newData.isString() && newData.val().length <= 32" },
-            "name":   { ".validate": "newData.isString() && newData.val().length <= 64" },
-            "avatar": { ".validate": "newData.isString() && newData.val().length <= 512" },
-            "at":     { ".validate": "newData.isNumber()" },
-            "$other": { ".validate": false }
-          }
-        },
-
-        "chat": {
-          "$message": {
-            ".validate": "newData.hasChildren(['uid', 'name', 'text'])",
-            "uid":    { ".validate": "newData.isString() && newData.val().length <= 32" },
-            "name":   { ".validate": "newData.isString() && newData.val().length <= 64" },
-            "avatar": { ".validate": "newData.isString() && newData.val().length <= 512" },
-            "text":   { ".validate": "newData.isString() && newData.val().length <= 500" },
-            "at":     { ".validate": "newData.isNumber()" },
-            "$other": { ".validate": false }
-          }
-        },
-
-        "$other": { ".validate": false }
-      }
-    },
-
-    "$other": { ".read": false, ".write": false }
-  }
+        "$other": {
+            ".read": false,
+            ".write": false
+        }
+    }
 }
 ```
 

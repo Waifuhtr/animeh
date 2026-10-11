@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +66,8 @@ class PlayerActivity : ComponentActivity() {
 
     /** Read for the accent only: this activity draws its own composition. */
     @javax.inject.Inject lateinit var settingsStore: com.animeh.app.data.prefs.SettingsStore
+
+    @javax.inject.Inject lateinit var emojiRepository: com.animeh.app.data.repository.EmojiRepository
 
     /** The episode this screen has been asked to play, most recent last. */
     private val request = mutableStateOf(PlayRequest())
@@ -108,18 +112,24 @@ class PlayerActivity : ComponentActivity() {
 
         request.value = requestFrom(intent)
 
+        emojiRepository.refresh()
+
         setContent {
             // The player is its own activity and so its own composition: it
             // does not inherit the colour from the one behind it.
             val accentSlug by settingsStore.accent.collectAsStateWithLifecycle(initialValue = "")
+            val amoled by settingsStore.amoled.collectAsStateWithLifecycle(initialValue = false)
+            val emojis by emojiRepository.list.collectAsStateWithLifecycle()
 
-            AnimehTheme(accent = profileTheme(accentSlug)) {
-                PlayerScreen(
-                    request = request.value,
-                    fullscreen = fullscreen.value,
-                    onBack = { finish() },
-                    onRequestLandscape = ::setFullscreen,
-                )
+            CompositionLocalProvider(com.animeh.app.ui.emoji.LocalEmojis provides emojis) {
+                AnimehTheme(accent = profileTheme(accentSlug), amoled = amoled) {
+                    PlayerScreen(
+                        request = request.value,
+                        fullscreen = fullscreen.value,
+                        onBack = { finish() },
+                        onRequestLandscape = ::setFullscreen,
+                    )
+                }
             }
         }
     }
@@ -312,12 +322,23 @@ fun PlayerScreen(
     val episodes by viewModel.episodes.collectAsStateWithLifecycle()
     val inWatchlist by viewModel.inWatchlist.collectAsStateWithLifecycle()
     val adState by viewModel.adState.collectAsStateWithLifecycle()
+    val room by viewModel.room.collectAsStateWithLifecycle()
+    val members by viewModel.members.collectAsStateWithLifecycle()
+    val chat by viewModel.chat.collectAsStateWithLifecycle()
+    val ready by viewModel.ready.collectAsStateWithLifecycle()
+    val sleep by viewModel.sleep.collectAsStateWithLifecycle()
+    val friends by viewModel.friends.collectAsStateWithLifecycle()
+    val partyAvailable by viewModel.partyAvailable.collectAsStateWithLifecycle()
 
     var settingsOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
+    var inviting by remember { mutableStateOf(false) }
+    var showEpisodes by rememberSaveable { mutableStateOf(false) }
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
 
     val context = LocalContext.current
     val activity = context as? PlayerActivity
+    val scope = rememberCoroutineScope()
 
     // Which layout is showing comes from the activity, which is the one place
     // that can tell the two ways into landscape apart — the fullscreen button
@@ -347,6 +368,32 @@ fun PlayerScreen(
     LifecycleStartEffect(Unit) {
         viewModel.restore()
         onStopOrDispose { }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.roomEvents.collect { event ->
+            snackbar.showSnackbar(
+                when (event) {
+                    is RoomEvent.Opened -> "Oda açıldı · kod ${event.code}. Arkadaşlarını davet et."
+                    is RoomEvent.Failed -> (event.error as? AppError.Message)?.text
+                        ?: context.getString(event.error.messageRes)
+                }
+            )
+        }
+    }
+
+    val shareRoom: () -> Unit = {
+        room?.link?.takeIf { it.isNotBlank() }?.let { link ->
+            context.startActivity(
+                Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, link)
+                    },
+                    null,
+                )
+            )
+        }
     }
 
     // In the theatre, back is the way out of it rather than out of the
@@ -418,6 +465,23 @@ fun PlayerScreen(
                 )
             }
 
+            // The room over the picture: reactions rising, and "Hazır
+            // mısın?" with its count-down.
+            if (room != null) {
+                ReactionLayer(viewModel.reactions)
+            }
+
+            ready?.let { current ->
+                if (adState is AdBreakState.Idle) {
+                    ReadyOverlay(
+                        ready = current,
+                        onAnswer = viewModel::answerReady,
+                        onStartNow = viewModel::startReadyNow,
+                        onCancel = viewModel::cancelReady,
+                    )
+                }
+            }
+
             AdOverlay(
                 state = adState,
                 onSkip = viewModel::skipAd,
@@ -481,7 +545,19 @@ fun PlayerScreen(
                     onOpenSettings = { settingsOpen = true },
                     onRetry = viewModel::retry,
                 )
+
+                if (room != null) {
+                    PartyTheatreOverlay(
+                        members = members,
+                        messages = chat,
+                        myUid = viewModel.myUid,
+                        onSend = viewModel::sendChat,
+                        onReact = viewModel::react,
+                    )
+                }
             }
+
+            androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
         }
     } else {
         Column(
@@ -538,13 +614,39 @@ fun PlayerScreen(
                 }
             }
 
-            EpisodePageBody(
+            val currentRoom = room
+            if (currentRoom != null) {
+                PartyHeader(
+                    members = members,
+                    code = currentRoom.code,
+                    showingEpisodes = showEpisodes,
+                    onToggleEpisodes = { showEpisodes = !showEpisodes },
+                    onReady = viewModel::askReady,
+                    onInvite = {
+                        viewModel.loadFriends()
+                        inviting = true
+                    },
+                    onShare = shareRoom,
+                    onLeave = viewModel::leaveRoom,
+                )
+            }
+
+            if (currentRoom != null && !showEpisodes) {
+                PartyChat(
+                    messages = chat,
+                    myUid = viewModel.myUid,
+                    onSend = viewModel::sendChat,
+                    onReact = viewModel::react,
+                    modifier = Modifier.weight(1f),
+                )
+            } else EpisodePageBody(
                 work = playerState.work,
                 episode = playerState.episode,
                 episodes = episodes,
                 inWatchlist = inWatchlist,
                 onEpisode = viewModel::open,
                 onWatchlist = viewModel::setWatchlisted,
+                onTogether = if (partyAvailable && currentRoom == null) viewModel::openRoom else null,
                 onShare = {
                     val title = playerState.work?.displayTitle.orEmpty()
                     val number = playerState.episode?.number ?: 0
@@ -563,7 +665,27 @@ fun PlayerScreen(
                 onMore = { moreOpen = true },
                 modifier = Modifier.weight(1f),
             )
+
+            androidx.compose.material3.SnackbarHost(snackbar)
         }
+    }
+
+    if (inviting) {
+        com.animeh.app.ui.screens.social.InviteSheet(
+            friends = friends,
+            onDismiss = { inviting = false },
+            onInvite = { ids ->
+                inviting = false
+                viewModel.invite(ids) { invited, notified ->
+                    val text = when {
+                        notified >= invited -> context.getString(R.string.room_invited, invited)
+                        notified == 0 -> context.getString(R.string.room_invited_silent, invited)
+                        else -> context.getString(R.string.room_invited_partial, invited, notified)
+                    }
+                    scope.launch { snackbar.showSnackbar(text) }
+                }
+            },
+        )
     }
 
     if (settingsOpen) {
@@ -577,6 +699,14 @@ fun PlayerScreen(
             // found by moving it and looking, not by one decisive tap.
             onSubtitleScale = viewModel::setSubtitleScale,
             onDismiss = { settingsOpen = false },
+            sleep = sleep,
+            onSleep = { minutes ->
+                when (minutes) {
+                    -1 -> viewModel.cancelSleepTimer()
+                    else -> viewModel.setSleepTimer(minutes)
+                }
+                settingsOpen = false
+            },
         )
     }
 
@@ -596,15 +726,20 @@ fun PlayerScreen(
                 }
                 onBack()
             },
-            onRoom = {
+            onShare = {
                 moreOpen = false
 
-                viewModel.openRoom { code ->
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("animeh://oda/$code"))
+                val title = playerState.work?.displayTitle.orEmpty()
+                val number = playerState.episode?.number ?: 0
+                context.startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.episode_share_text, title, number))
+                        },
+                        null,
                     )
-                    onBack()
-                }
+                )
             },
             onDismiss = { moreOpen = false },
         )

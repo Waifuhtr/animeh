@@ -372,6 +372,16 @@
     <string name="adult_warning_body">Bu anime yetişkin içerik barındırıyor. İzlemeye devam etmek istiyor musun?</string>
     <string name="adult_warning_continue">Devam et</string>
     <string name="adult_badge">18+</string>
+    <string name="admin_emojis">Emojiler</string>
+    <string name="widget_name">Animeh · Devam et</string>
+    <string name="widget_description">Kaldığın bölüme ana ekrandan tek dokunuşla dön.</string>
+    <string name="widget_label">KALDIĞIN YERDEN</string>
+    <string name="widget_button">Devam et</string>
+    <string name="widget_empty_title">Henüz bir şey izlemedin</string>
+    <string name="widget_empty_body">Animeh\'i açıp bir bölüm başlat.</string>
+    <string name="ad_notice_title">Reklam %1$d saniye içinde başlıyor</string>
+    <string name="ad_waiting_title">Reklamın bitti</string>
+    <string name="ad_waiting_body">Diğerleri reklamı izliyor (%1$d / %2$d). Herkes bitirince birlikte devam edeceksiniz.</string>
     <string name="adult_gate_body">Bu eser yetişkinlere yönelik içerik barındırıyor. Göstermek için dokun.</string>
     <string name="adult_gate_reveal">Göster</string>
     <string name="adult_gate_back">Geri dön</string>

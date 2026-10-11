@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -164,6 +165,59 @@ class WatchPartySession @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun chat(): Flow<List<ChatMessage>> = _room.flatMapLatest { room ->
         room?.let { party.chat(it.code) } ?: emptyFlow()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun reactions(): Flow<RoomReaction> = _room.flatMapLatest { room ->
+        room?.let { party.reactions(it.code) } ?: emptyFlow()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun ad(): Flow<RoomAd?> = _room.flatMapLatest { room ->
+        room?.let { party.ad(it.code) } ?: flowOf(null)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun ready(): Flow<RoomReady?> = _room.flatMapLatest { room ->
+        room?.let { party.ready(it.code) } ?: flowOf(null)
+    }
+
+    /** Firebase's clock minus this phone's. */
+    fun serverOffset(): Flow<Long> = party.serverOffset()
+
+    fun react(emoji: String) {
+        val current = _room.value ?: return
+        party.react(current.code, uid, displayName, emoji)
+    }
+
+    fun startAd(id: String, positionMs: Long, episodeId: Long) {
+        val current = _room.value ?: return
+        party.startAd(current.code, id, uid, positionMs, episodeId)
+    }
+
+    fun adDone() {
+        val current = _room.value ?: return
+        party.adDone(current.code, uid)
+    }
+
+    fun askReady(id: String, positionMs: Long, episodeId: Long) {
+        val current = _room.value ?: return
+        party.askReady(current.code, id, uid, displayName, positionMs, episodeId)
+    }
+
+    fun answerReady() {
+        val current = _room.value ?: return
+        party.answerReady(current.code, uid)
+    }
+
+    fun goReady() {
+        val current = _room.value ?: return
+        party.goReady(current.code)
+    }
+
+    fun clearReady() {
+        val current = _room.value ?: return
+        party.clearReady(current.code)
     }
 
     fun send(text: String) {

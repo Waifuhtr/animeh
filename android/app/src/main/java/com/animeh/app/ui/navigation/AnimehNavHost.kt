@@ -123,14 +123,43 @@ fun AnimehApp(
     // An invite link joins the room and then opens it. Joining is what tells
     // the server the room is still alive, so it has to happen before the
     // screen rather than as a side effect of drawing one.
+    val hostContext = androidx.compose.ui.platform.LocalContext.current
+
+    // The room lives in the player now: entering one opens its episode,
+    // where the chat, the members and the playhead all are. Going through a
+    // room screen first and then into the player was the path that lost
+    // people on the way.
+    val openRoomPlayer: () -> Unit = {
+        val episodeId = joinViewModel.roomEpisode()
+        if (episodeId != null) {
+            hostContext.startActivity(com.animeh.app.player.ui.PlayerActivity.intent(hostContext, episodeId))
+        } else {
+            navController.navigate(Routes.ROOM)
+        }
+    }
+
     LaunchedEffect(roomCode) {
         val code = roomCode ?: return@LaunchedEffect
 
         onRoomHandled()
 
-        if (joinViewModel.join(code)) {
-            awaitGraph(navController)
-            navController.navigate(Routes.ROOM)
+        when (val result = joinViewModel.join(code)) {
+            is com.animeh.app.core.AppResult.Success -> {
+                awaitGraph(navController)
+                openRoomPlayer()
+            }
+
+            // Said out loud: a link that quietly left you on the home screen
+            // was the whole complaint.
+            is com.animeh.app.core.AppResult.Failure -> {
+                com.animeh.app.core.ClientLog.record("Odaya girilemedi", "$code: ${result.error}")
+                android.widget.Toast.makeText(
+                    hostContext,
+                    (result.error as? com.animeh.app.core.AppError.Message)?.text
+                        ?: hostContext.getString(result.error.messageRes),
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+            }
         }
     }
 
@@ -231,7 +260,19 @@ fun AnimehApp(
                     onStartKindHandled = { discoverKind = null },
                     startGenre = discoverGenre,
                     onStartGenreHandled = { discoverGenre = null },
+                    onSchedule = { navController.navigate(Routes.SCHEDULE) },
                 )
+            }
+
+            composable(Routes.SCHEDULE) {
+                com.animeh.app.ui.screens.insights.ScheduleScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenWork = { navController.navigate(Routes.detail(it)) },
+                )
+            }
+
+            composable(Routes.RECAP) {
+                com.animeh.app.ui.screens.insights.RecapScreen(onBack = { navController.popBackStack() })
             }
 
             composable(Routes.LIBRARY) {
@@ -247,7 +288,7 @@ fun AnimehApp(
                 RoomsScreen(
                     signedIn = authState is AuthState.SignedIn,
                     onSignIn = { navController.navigate(Routes.LOGIN) },
-                    onOpenRoom = { navController.navigate(Routes.ROOM) },
+                    onOpenRoom = openRoomPlayer,
                 )
             }
 
@@ -261,6 +302,7 @@ fun AnimehApp(
                     onPublicProfile = { navController.navigate(Routes.publicProfile(it)) },
                     onFrameShop = { navController.navigate(Routes.FRAME_SHOP) },
                     onLeaderboard = { navController.navigate(Routes.LEADERBOARD) },
+                    onRecap = { navController.navigate(Routes.RECAP) },
                     onShorts = { navController.navigate(Routes.SHORTS) },
                     onEditTokProfile = { navController.navigate(Routes.SHORTS_PROFILE) },
                 )
@@ -405,7 +447,7 @@ fun AnimehApp(
                     onBack = { navController.popBackStack() },
                     onPlayEpisode = openEpisode,
                     onSignIn = { navController.navigate(Routes.LOGIN) },
-                    onOpenRoom = { navController.navigate(Routes.ROOM) },
+                    onOpenRoom = openRoomPlayer,
                     onRecommend = { navController.navigate(Routes.recommend(it)) },
                     onGenreClick = { genre, kind ->
                         discoverGenre = genre
@@ -435,6 +477,7 @@ fun AnimehApp(
                 FriendsScreen(
                     onBack = { navController.popBackStack() },
                     onOpenProfile = { navController.navigate(Routes.publicProfile(it)) },
+                    onOpenWork = { navController.navigate(Routes.detail(it)) },
                 )
             }
 
@@ -679,6 +722,10 @@ private fun androidx.navigation.NavGraphBuilder.adminGraph(
 
     composable(Routes.ADMIN_TERMS) {
         AdminTermsScreen(onBack = { navController.popBackStack() })
+    }
+
+    composable(Routes.ADMIN_EMOJIS) {
+        com.animeh.app.ui.screens.admin.AdminEmojiScreen(onBack = { navController.popBackStack() })
     }
 
     composable(Routes.ADMIN_FRAMES) {

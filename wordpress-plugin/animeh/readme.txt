@@ -55,6 +55,13 @@ tanımlayabilirsin.
 
 == Changelog ==
 
+= 0.6.5 =
+* Özel emojiler: Yönetim → Emojiler (toplu yükleme, hareketli GIF/WebP/APNG), `/emojis`, `/admin/emojis`. Sohbette, tepkilerde ve eleştirilerde `:ad:` olarak kullanılır.
+* Reklam öncesi not: metin ve süre Entegrasyonlar sayfasından; uygulamaya `ads.notice`, `ads.notice_seconds` olarak gider.
+* Firebase oda kuralları eklentiden tek tıkla yüklenebiliyor (tepkiler, ortak reklam arası, "Hazır mısın?" için yeni yollar).
+* Yayın takvimi (`/catalog/schedule`), arkadaş etkinliği ve paylaşım ayarı (`/social/activity`, `/me/privacy`), aylık/yıllık özet (`/me/recap`).
+* Katalog şeması 13: `animeh_emojis` tablosu.
+
 = 0.6.4 =
 * Manga olmayan bir esere (anime, roman) yanlışlıkla bağlanmış sayfa kayıtları artık bölümün sayfa sayısı olarak gönderilmiyor. Uygulama bu sayıyı "okuyucuda aç" diye okuduğu için "Kaldığın yerden devam et" bazı animelerde bir manga bölümü açıyordu. Kayıtlar silinmedi.
 

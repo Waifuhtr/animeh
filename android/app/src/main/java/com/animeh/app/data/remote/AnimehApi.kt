@@ -22,6 +22,15 @@ import retrofit2.http.*
  */
 interface PublicApi {
 
+    /** Custom emojis, for chat, reactions and reviews. */
+    @GET("emojis")
+    suspend fun emojis(): Response<EmojiListDto>
+
+    /** Every series still coming out, under the weekday it usually does. */
+    @GET("catalog/schedule")
+    suspend fun schedule(): Response<ScheduleDto>
+
+
     @POST("auth/login")
     suspend fun login(@Body body: LoginRequest): Response<SessionDto>
 
@@ -183,6 +192,21 @@ interface PublicApi {
 }
 
 interface UserApi {
+
+    /** What friends watched and read in the last two weeks. */
+    @GET("social/activity")
+    suspend fun activity(): Response<ActivityListDto>
+
+    @GET("me/privacy")
+    suspend fun privacy(): Response<PrivacyDto>
+
+    @POST("me/privacy")
+    suspend fun setPrivacy(@Body body: PrivacyRequest): Response<PrivacyDto>
+
+    /** This month or this year, in numbers. */
+    @GET("me/recap")
+    suspend fun recap(@Query("period") period: String): Response<RecapDto>
+
 
     @POST("auth/logout")
     suspend fun logout(): Response<OkDto>
@@ -438,6 +462,23 @@ interface UserApi {
 }
 
 interface AdminApi {
+
+    @GET("admin/emojis")
+    suspend fun adminEmojis(): Response<EmojiListDto>
+
+    @Multipart
+    @POST("admin/emojis")
+    suspend fun uploadEmojis(
+        @Part files: List<MultipartBody.Part>,
+        @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,
+    ): Response<EmojiUploadDto>
+
+    @POST("admin/emojis/{id}")
+    suspend fun renameEmoji(@Path("id") id: Long, @Body body: EmojiRenameRequest): Response<EmojiEnvelopeDto>
+
+    @DELETE("admin/emojis/{id}")
+    suspend fun deleteEmoji(@Path("id") id: Long): Response<OkDto>
+
 
     /* ── AnimehTok moderation ────────────────────────────────────────── */
 

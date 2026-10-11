@@ -8,6 +8,18 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.animeh.app.data.remote.dto.AdminChaptersDto
+import com.animeh.app.data.remote.dto.ActivityItemDto
+import com.animeh.app.data.remote.dto.ActivityListDto
+import com.animeh.app.data.remote.dto.ActivityPersonDto
+import com.animeh.app.data.remote.dto.EmojiDto
+import com.animeh.app.data.remote.dto.EmojiListDto
+import com.animeh.app.data.remote.dto.PrivacyDto
+import com.animeh.app.data.remote.dto.RecapDto
+import com.animeh.app.data.remote.dto.RecapGenreDto
+import com.animeh.app.data.remote.dto.RecapWorkDto
+import com.animeh.app.data.remote.dto.ScheduleDayDto
+import com.animeh.app.data.remote.dto.ScheduleDto
+import com.animeh.app.data.remote.dto.ScheduleItemDto
 import com.animeh.app.data.remote.dto.AnnouncementDto
 import com.animeh.app.data.remote.dto.AnnouncementListDto
 import com.animeh.app.data.remote.dto.ChapterPagesDto
@@ -140,7 +152,7 @@ class DemoServer {
 
     private val reviews = ReviewListDto(
         items = listOf(
-            ReviewDto(id = 1, author = "kitapkurdu", score = 9, body = "Kurgusu çok sağlam, karakterler zamanla gerçekten büyüyor. Özellikle ikinci yarı harika.", upVotes = 24, createdAt = "2026-09-28 10:00:00"),
+            ReviewDto(id = 1, author = "kitapkurdu", score = 9, body = "Kurgusu çok sağlam :efsane: karakterler zamanla gerçekten büyüyor. Özellikle ikinci yarı harika :kedi: :kalp:", upVotes = 24, createdAt = "2026-09-28 10:00:00"),
             ReviewDto(id = 2, author = "geceokuru", score = 7, body = "Başı biraz yavaş ama sabredince değiyor.", upVotes = 8, downVotes = 1, createdAt = "2026-10-02 21:30:00"),
         ),
         total = 2,
@@ -277,10 +289,51 @@ class DemoServer {
                     )
                 )
             )
+            route == "emojis" || route == "admin/emojis" -> dto(EmojiListDto(version = 3, emojis = emojis))
+            route == "catalog/schedule" -> dto(
+                ScheduleDto(
+                    (1..7).map { day ->
+                        ScheduleDayDto(
+                            weekday = day,
+                            items = works.filter { it.status == "airing" && (it.id % 7 + 1).toInt() == day || (day == 6 && it.id == 11L) }
+                                .map { w ->
+                                    ScheduleItemDto(
+                                        workId = w.id, slug = w.slug, title = w.title, kind = w.kind, posterUrl = w.posterUrl,
+                                        lastNumber = "7", lastDate = "2026-10-0${day.coerceAtMost(9)}", nextDate = "2026-10-1${day.coerceAtMost(9)}",
+                                    )
+                                },
+                        )
+                    }
+                )
+            )
+            route == "social/activity" -> dto(
+                ActivityListDto(
+                    listOf(
+                        ActivityItemDto(ActivityPersonDto(2, "ayse", "Ayşe", img("avatar-2")), 1, work(1).title, "anime", work(1).posterUrl, 103, "3", false, "2026-10-11 09:30:00"),
+                        ActivityItemDto(ActivityPersonDto(3, "mert", "Mert", img("avatar-3")), 12, work(12).title, "manga", work(12).posterUrl, 1205, "5", true, "2026-10-10 21:10:00"),
+                        ActivityItemDto(ActivityPersonDto(4, "ece", "Ece", img("avatar-4")), 21, work(21).title, "novel", work(21).posterUrl, 2102, "2", false, "2026-10-09 18:00:00"),
+                    )
+                )
+            )
+            route == "me/privacy" -> dto(PrivacyDto(true))
+            route == "me/recap" -> dto(
+                RecapDto(
+                    period = url.queryParameter("period") ?: "month", start = "2026-10-01",
+                    secondsWatched = 61200, episodes = 41, mangaChapters = 27, novelChapters = 10, works = 9, activeDays = 12,
+                    topWorks = listOf(1L, 11L, 21L).map { RecapWorkDto(it, work(it).title, work(it).kind, work(it).posterUrl, 10 - it.toInt() % 5) },
+                    topGenres = listOf("Fantastik", "Macera", "Aksiyon", "Gizem").map { RecapGenreDto(it, 4) },
+                )
+            )
             else -> {
                 unanswered += "${request.method} $route"
                 ok("{}")
             }
+        }
+    }
+
+    private val emojis: List<EmojiDto> by lazy {
+        listOf("kedi", "hype", "aglayan", "kalp", "efsane", "uyku").mapIndexed { i, name ->
+            EmojiDto(id = i + 1L, name = name, url = img("emoji-$i"), animated = i % 2 == 0, width = 128, height = 128)
         }
     }
 
@@ -292,6 +345,7 @@ class DemoServer {
             name.startsWith("thumb") -> 640 to 360
             name.startsWith("page") -> 900 to 1300
             name.startsWith("illustration") -> 900 to 600
+            name.startsWith("emoji") || name.startsWith("avatar") -> 128 to 128
             else -> 500 to 750
         }
         val id = name.split('-').getOrNull(1)?.toLongOrNull()

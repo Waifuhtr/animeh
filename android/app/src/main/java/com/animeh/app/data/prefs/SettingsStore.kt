@@ -106,6 +106,11 @@ class SettingsStore @Inject constructor(
         }
     }
 
+    /** Pure black grounds, for OLED screens. */
+    val amoled: Flow<Boolean> = context.dataStore.data.map { it[KEY_AMOLED] == true }
+
+    suspend fun setAmoled(value: Boolean) = edit { it[KEY_AMOLED] = value }
+
     /** Whether the one-page introduction has been seen. */
     val introSeen: Flow<Boolean> = context.dataStore.data.map { it[KEY_INTRO_SEEN] == true }
 
@@ -209,6 +214,7 @@ class SettingsStore @Inject constructor(
         val KEY_WIFI_ONLY = booleanPreferencesKey("wifi_only_download")
         val KEY_NOTIFICATIONS = booleanPreferencesKey("notifications")
         val KEY_INTRO_SEEN = booleanPreferencesKey("intro_seen")
+        val KEY_AMOLED = booleanPreferencesKey("amoled")
 
         /**
          * Which flagged series this viewer has already said yes to.

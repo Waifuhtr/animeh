@@ -624,6 +624,51 @@ class AdminRepository @Inject constructor(
     suspend fun deleteFrame(id: Long): AppResult<Unit> =
         ApiErrorMapper.call({ }) { api.deleteFrame(id) }
 
+    /* ── Custom emojis ───────────────────────────────────────────────── */
+
+    suspend fun emojis(): AppResult<List<EmojiDto>> =
+        ApiErrorMapper.call({ it.emojis }) { api.adminEmojis() }
+
+    /**
+     * Add emojis. One file may carry a typed name; a batch is named from
+     * the file names. Returns what was added and the failures, by file.
+     */
+    suspend fun uploadEmojis(uris: List<Uri>, name: String): AppResult<EmojiUploadDto> {
+        if (uris.isEmpty()) return AppResult.Failure(AppError.Message("Dosya seçilmedi."))
+
+        val parts = withContext(Dispatchers.IO) {
+            uris.mapNotNull { uri ->
+                val bytes = runCatching {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                }.getOrNull()
+
+                if (bytes == null || bytes.isEmpty()) {
+                    null
+                } else {
+                    MultipartBody.Part.createFormData(
+                        "file[]",
+                        // The file's own name, "gulen_kedi.gif": a batch is
+                        // named after it.
+                        displayName(uri).ifBlank { "emoji" },
+                        bytes.toRequestBody(mediaType(contentResolver.getType(uri).orEmpty())),
+                    )
+                }
+            }
+        }
+
+        if (parts.isEmpty()) return AppResult.Failure(AppError.Message("Dosyalar okunamadı."))
+
+        return ApiErrorMapper.call {
+            api.uploadEmojis(parts, mapOf("name" to name.toPlainPart()))
+        }
+    }
+
+    suspend fun renameEmoji(id: Long, name: String): AppResult<EmojiDto> =
+        ApiErrorMapper.call({ it.emoji }) { api.renameEmoji(id, EmojiRenameRequest(name)) }
+
+    suspend fun deleteEmoji(id: Long): AppResult<Unit> =
+        ApiErrorMapper.call({ }) { api.deleteEmoji(id) }
+
     /** A negative [amount] takes points back; the ledger keeps both rows. */
     suspend fun grantPoints(userId: Long, amount: Int, note: String): AppResult<Int> =
         ApiErrorMapper.call({ it.balance }) {

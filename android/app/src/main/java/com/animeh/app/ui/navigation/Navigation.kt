@@ -99,6 +99,9 @@ object Routes {
     const val ADMIN_MODERATORS = "admin/moderators"
     const val ADMIN_SERVER = "admin/server"
     const val ADMIN_FRAMES = "admin/frames"
+    const val ADMIN_EMOJIS = "admin/emojis"
+    const val SCHEDULE = "schedule"
+    const val RECAP = "recap"
     const val ADMIN_MANGA = "admin/manga"
     const val ADMIN_SHORTS = "admin/shorts"
 

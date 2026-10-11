@@ -327,9 +327,12 @@ class RoomJoinViewModel @Inject constructor(
     /**
      * Step into a room by its code.
      *
-     * @return true when the room was still open and was entered.
+     * @return the room, or why it could not be entered.
      */
-    suspend fun join(code: String): Boolean = party.join(code) is AppResult.Success
+    suspend fun join(code: String): AppResult<com.animeh.app.data.remote.dto.RoomDto> = party.join(code)
+
+    /** The episode the room this phone is in is on, if any. */
+    fun roomEpisode(): Long? = party.room.value?.episode?.id?.takeIf { it > 0 }
 }
 
 /** What the rooms tab draws. */

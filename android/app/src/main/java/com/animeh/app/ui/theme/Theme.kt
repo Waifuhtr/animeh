@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
@@ -37,7 +38,7 @@ import androidx.core.view.WindowCompat
  * The palette is the one profiles already use, so the two never drift into
  * two sets of greens that are almost the same.
  */
-private fun schemeFor(accent: ProfileTheme) = darkColorScheme(
+private fun schemeFor(accent: ProfileTheme, amoled: Boolean = false) = if (amoled) amoledScheme(accent) else darkColorScheme(
     primary = accent.accent,
     onPrimary = TextPrimary,
     // Derived rather than listed per palette: the container is the accent
@@ -63,6 +64,39 @@ private fun schemeFor(accent: ProfileTheme) = darkColorScheme(
     outlineVariant = DividerSubtle,
     error = StatusError,
     onError = SurfaceBase,
+    scrim = SurfaceScrim,
+)
+
+/**
+ * Pure black under everything, for OLED screens at night.
+ *
+ * The ground is black and the raised steps are dark greys rather than
+ * purple-tinted ones, so cards still lift off the page; the accent is the
+ * viewer's own, as everywhere else.
+ */
+private fun amoledScheme(accent: ProfileTheme) = darkColorScheme(
+    primary = accent.accent,
+    onPrimary = TextPrimary,
+    primaryContainer = accent.deep.copy(alpha = 0.45f).compositeOver(Color.Black),
+    onPrimaryContainer = accent.accent,
+    secondary = accent.accent,
+    onSecondary = Color.Black,
+    secondaryContainer = Color(0xFF161616),
+    onSecondaryContainer = TextPrimary,
+    tertiary = StatusInfo,
+    background = Color.Black,
+    onBackground = TextPrimary,
+    surface = Color.Black,
+    onSurface = TextPrimary,
+    surfaceVariant = Color(0xFF111111),
+    onSurfaceVariant = TextSecondary,
+    surfaceContainer = Color(0xFF111111),
+    surfaceContainerHigh = Color(0xFF181818),
+    surfaceContainerHighest = Color(0xFF1E1E1E),
+    outline = DividerSubtle,
+    outlineVariant = DividerSubtle,
+    error = StatusError,
+    onError = Color.Black,
     scrim = SurfaceScrim,
 )
 
@@ -94,9 +128,11 @@ fun AnimehTheme(
      * gets the product's own colour rather than nothing.
      */
     accent: ProfileTheme = ProfileThemes.first(),
+    /** Pure black grounds, from Settings. */
+    amoled: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val scheme = remember(accent.slug) { schemeFor(accent) }
+    val scheme = remember(accent.slug, amoled) { schemeFor(accent, amoled) }
 
     val view = LocalView.current
     if (!view.isInEditMode) {

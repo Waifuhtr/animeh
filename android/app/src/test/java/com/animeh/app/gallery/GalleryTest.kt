@@ -118,6 +118,29 @@ class GalleryTest {
         step("05-kesfet-roman", "Keşfet · Roman", "Uygulama") { click("Roman") }
         step("06-kitaplik", "Kitaplık", "Uygulama") { tab("Kitaplık") }
         step("07-profil", "Profil", "Uygulama") { tab("Profil") }
+        step("07b-profil-rozetler", "Profil · rozetler ve özet", "Uygulama") { scrollTo("Rozetler") }
+        step("41-ozet", "Aylık özet (paylaşılabilir kart)", "Uygulama") { scrollTo("Özetin"); click("Özetin") }
+
+        launch()
+        step("40-takvim", "Yayın takvimi", "Uygulama") { tab("Keşfet"); click("Takvim") }
+
+        launch()
+        step("42-arkadas-etkinligi", "Arkadaş etkinliği", "Uygulama") {
+            tab("Profil")
+            scrollTo("Arkadaşlar")
+            click("Arkadaşlar")
+            click("Etkinlik")
+        }
+
+        launch()
+        step("43-yonetim-emojiler", "Yönetim · Emojiler", "Yönetim") {
+            tab("Yönetim")
+            scrollTo("Emojiler")
+            click("Emojiler")
+        }
+
+        launch(workId = 1)
+        step("44-elestiri-emoji", "Eleştirilerde özel emojiler", "Sayfalar") { scrollTo("kitapkurdu") }
 
         launch(workId = 1)
         shot("10-anime-detay", "Anime sayfası", "Sayfalar")

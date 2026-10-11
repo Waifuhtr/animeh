@@ -54,9 +54,10 @@ final class ServiceAccountJwt {
 	 *
 	 * @param string $email Service-account address (`client_email`).
 	 * @param int    $now   Unix time to issue at.
+	 * @param string $scope What the token may do; sending messages unless asked otherwise.
 	 * @return string
 	 */
-	public static function payload( string $email, int $now ): string {
+	public static function payload( string $email, int $now, string $scope = self::SCOPE ): string {
 		$header = array(
 			'alg' => 'RS256',
 			'typ' => 'JWT',
@@ -64,7 +65,7 @@ final class ServiceAccountJwt {
 
 		$claims = array(
 			'iss'   => $email,
-			'scope' => self::SCOPE,
+			'scope' => $scope,
 			'aud'   => self::TOKEN_URL,
 			'iat'   => $now,
 			'exp'   => $now + self::LIFETIME,

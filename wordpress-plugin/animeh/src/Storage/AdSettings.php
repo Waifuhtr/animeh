@@ -68,6 +68,15 @@ final class AdSettings {
 	 */
 	public const MAX_SKIP_AFTER = 60;
 
+	/** What the card before every break says, unless changed. */
+	public const DEFAULT_NOTICE = 'Animeh\'in ücretsiz kalabilmesi reklamlar sayesinde. Desteğin için teşekkürler 💜';
+
+	public const DEFAULT_NOTICE_SECONDS = 5;
+
+	public const MAX_NOTICE_SECONDS = 10;
+
+	public const MAX_NOTICE_LENGTH = 200;
+
 	/**
 	 * Everything an administrator has saved.
 	 *
@@ -86,6 +95,8 @@ final class AdSettings {
 			'skippable'  => ! isset( $stored['skippable'] ) || ! empty( $stored['skippable'] ),
 			'skip_after' => self::clamp_skip( $stored['skip_after'] ?? self::DEFAULT_SKIP_AFTER ),
 			'preroll'    => ! empty( $stored['preroll'] ),
+			'notice'         => self::clean_notice( $stored['notice'] ?? null ),
+			'notice_seconds' => self::clamp_notice( $stored['notice_seconds'] ?? self::DEFAULT_NOTICE_SECONDS ),
 		);
 	}
 
@@ -103,6 +114,8 @@ final class AdSettings {
 			'skippable'  => ! empty( $input['skippable'] ),
 			'skip_after' => self::clamp_skip( $input['skip_after'] ?? self::DEFAULT_SKIP_AFTER ),
 			'preroll'    => ! empty( $input['preroll'] ),
+			'notice'         => self::clean_notice( $input['notice'] ?? null ),
+			'notice_seconds' => self::clamp_notice( $input['notice_seconds'] ?? self::DEFAULT_NOTICE_SECONDS ),
 		);
 
 		update_option( self::OPTION, $clean );
@@ -137,7 +150,35 @@ final class AdSettings {
 			'skippable'  => $settings['skippable'],
 			'skip_after' => $settings['skip_after'],
 			'preroll'    => $settings['preroll'],
+			// The card shown before each break: why there are ads at all.
+			'notice'         => $settings['notice'],
+			'notice_seconds' => $settings['notice_seconds'],
 		);
+	}
+
+	/**
+	 * The notice text: the default when nothing was ever saved, empty when
+	 * it was deliberately cleared (no card then), trimmed to length.
+	 *
+	 * @param mixed $raw Stored or submitted value; null for never set.
+	 */
+	private static function clean_notice( $raw ): string {
+		if ( null === $raw ) {
+			return self::DEFAULT_NOTICE;
+		}
+
+		$text = trim( wp_strip_all_tags( (string) $raw ) );
+
+		return function_exists( 'mb_substr' ) ? mb_substr( $text, 0, self::MAX_NOTICE_LENGTH ) : substr( $text, 0, self::MAX_NOTICE_LENGTH );
+	}
+
+	/**
+	 * Seconds the notice stays up; zero means no notice.
+	 *
+	 * @param mixed $raw Value.
+	 */
+	private static function clamp_notice( $raw ): int {
+		return max( 0, min( self::MAX_NOTICE_SECONDS, (int) $raw ) );
 	}
 
 	/**

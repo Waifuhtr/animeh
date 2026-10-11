@@ -27,7 +27,7 @@ final class CatalogSchema {
 	/**
 	 * Bumped whenever a table definition changes.
 	 */
-	public const VERSION = '12';
+	public const VERSION = '13';
 
 	/**
 	 * Option holding the installed catalog version.
@@ -228,6 +228,14 @@ final class CatalogSchema {
 	public static function frames(): string {
 		global $wpdb;
 		return $wpdb->prefix . 'animeh_frames';
+	}
+
+	/**
+	 * The custom emojis an administrator has added.
+	 */
+	public static function emojis(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_emojis';
 	}
 
 	/**
@@ -707,6 +715,22 @@ final class CatalogSchema {
 			KEY frame_id (frame_id)
 		) {$charset};";
 
+		// Typed between colons in chat, reactions and reviews: `:name:`.
+		$emojis = 'CREATE TABLE ' . self::emojis() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			name varchar(32) NOT NULL DEFAULT '',
+			relative_path varchar(255) NOT NULL DEFAULT '',
+			format varchar(16) NOT NULL DEFAULT '',
+			animated tinyint(1) NOT NULL DEFAULT 0,
+			width smallint(5) unsigned NOT NULL DEFAULT 0,
+			height smallint(5) unsigned NOT NULL DEFAULT 0,
+			size_bytes bigint(20) unsigned NOT NULL DEFAULT 0,
+			sort_order int(11) NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			PRIMARY KEY  (id),
+			UNIQUE KEY name (name)
+		) {$charset};";
+
 		$tables = array(
 			$works,
 			$seasons,
@@ -730,6 +754,7 @@ final class CatalogSchema {
 			$points,
 			$frames,
 			$user_frames,
+			$emojis,
 		);
 
 		foreach ( $tables as $sql ) {

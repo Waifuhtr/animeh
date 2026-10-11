@@ -2874,3 +2874,70 @@ describe( 'MangaBakaMapper', static function (): void {
 		same( 2018, $hit['year'] );
 	} );
 } );
+
+/* ── EmojiName ─────────────────────────────────────────────────────────── */
+
+describe( 'EmojiName', static function (): void {
+
+	it( 'dosya adından kısa ad yapıyor, Türkçe harfleri sadeleştiriyor', static function (): void {
+		same( 'gulen_kedi', \Animeh\Support\EmojiName::normalise( 'Gülen Kedi.gif' ) );
+		same( 'super_hype', \Animeh\Support\EmojiName::normalise( ':Süper--HYPE:' ) );
+		same( 'ok', \Animeh\Support\EmojiName::normalise( 'ok.webp' ) );
+	} );
+
+	it( 'bir harfli ya da boş adı reddediyor, uzun adı kısaltıyor', static function (): void {
+		same( '', \Animeh\Support\EmojiName::normalise( 'a' ) );
+		same( '', \Animeh\Support\EmojiName::normalise( '***' ) );
+		same( '', \Animeh\Support\EmojiName::normalise( '30' ) );
+		same( 32, strlen( \Animeh\Support\EmojiName::normalise( str_repeat( 'abc', 20 ) ) ) );
+		same( true, \Animeh\Support\EmojiName::valid( 'kedi_1' ) );
+		same( false, \Animeh\Support\EmojiName::valid( 'Kedi' ) );
+	} );
+} );
+
+/* ── ReleaseSchedule ───────────────────────────────────────────────────── */
+
+describe( 'ReleaseSchedule', static function (): void {
+
+	it( 'en sık görülen haftanın gününü ve sonraki tarihi buluyor', static function (): void {
+		// Three Wednesdays and a Thursday: the series is a Wednesday one.
+		$guess = \Animeh\Support\ReleaseSchedule::guess(
+			array( '2026-10-07 18:00:00', '2026-09-30 18:00:00', '2026-09-24 10:00:00', '2026-09-16 18:00:00' ),
+			'2026-10-11'
+		);
+
+		same( 3, $guess['weekday'] );
+		same( '2026-10-14', $guess['next'] );
+		same( '2026-10-07', $guess['last'] );
+	} );
+
+	it( 'beraberlikte en son bölümün gününü seçiyor, geçmiş tarih vermiyor', static function (): void {
+		$guess = \Animeh\Support\ReleaseSchedule::guess( array( '2026-10-09 12:00:00', '2026-10-01 12:00:00' ), '2026-10-11' );
+
+		same( 5, $guess['weekday'] );
+		same( '2026-10-16', $guess['next'] );
+		same( null, \Animeh\Support\ReleaseSchedule::guess( array( '0000-00-00 00:00:00' ), '2026-10-11' ) );
+	} );
+
+	it( 'özet dönemi ayın ya da yılın başından başlıyor', static function (): void {
+		$now = (int) strtotime( '2026-10-11 15:00:00 UTC' );
+		same( '2026-10-01 00:00:00', \Animeh\Support\ReleaseSchedule::period_start( 'month', $now ) );
+		same( '2026-01-01 00:00:00', \Animeh\Support\ReleaseSchedule::period_start( 'year', $now ) );
+	} );
+} );
+
+/* ── FirebaseRules ─────────────────────────────────────────────────────── */
+
+describe( 'FirebaseRules', static function (): void {
+
+	it( 'oda kuralları yeni yolları tanıyor ve geçerli JSON', static function (): void {
+		$decoded = json_decode( \Animeh\Support\FirebaseRules::json(), true );
+		ok( is_array( $decoded ), 'JSON çözülemedi' );
+
+		$room = $decoded['rules']['rooms']['$code'];
+		foreach ( array( 'state', 'members', 'chat', 'reactions', 'ad', 'ready' ) as $path ) {
+			ok( isset( $room[ $path ] ), $path . ' yok' );
+		}
+		same( false, $room['$other']['.validate'] );
+	} );
+} );

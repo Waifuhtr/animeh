@@ -71,6 +71,8 @@ fun EpisodePageBody(
     onShare: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Open a watch party on this episode; null hides the button. */
+    onTogether: (() -> Unit)? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(0) }
 
@@ -88,6 +90,7 @@ fun EpisodePageBody(
                 onWatchlist = onWatchlist,
                 onShare = onShare,
                 onMore = onMore,
+                onTogether = onTogether,
             )
         }
 
@@ -229,6 +232,7 @@ private fun ActionRow(
     onWatchlist: (Boolean) -> Unit,
     onShare: () -> Unit,
     onMore: () -> Unit,
+    onTogether: (() -> Unit)?,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -246,12 +250,25 @@ private fun ActionRow(
             modifier = Modifier.weight(1.3f),
         )
 
-        ActionButton(
-            icon = Icons.Filled.Share,
-            label = stringResource(R.string.episode_share),
-            onClick = onShare,
-            modifier = Modifier.weight(1f),
-        )
+        // Watching together is right here, beside the list button, rather
+        // than in "more": it is the reason two friends open this screen.
+        // Sharing moves into "more" to make room.
+        if (onTogether != null) {
+            ActionButton(
+                icon = Icons.Filled.Groups,
+                label = stringResource(R.string.room_create),
+                accent = true,
+                onClick = onTogether,
+                modifier = Modifier.weight(1.3f),
+            )
+        } else {
+            ActionButton(
+                icon = Icons.Filled.Share,
+                label = stringResource(R.string.episode_share),
+                onClick = onShare,
+                modifier = Modifier.weight(1f),
+            )
+        }
 
         ActionButton(
             icon = Icons.Filled.MoreVert,
@@ -426,7 +443,7 @@ private fun EpisodeRow(episode: Episode, playing: Boolean, onClick: () -> Unit) 
 @Composable
 fun EpisodeMoreSheet(
     onDetail: () -> Unit,
-    onRoom: () -> Unit,
+    onShare: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = SurfaceCard) {
@@ -437,9 +454,9 @@ fun EpisodeMoreSheet(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
         ListItem(
-            headlineContent = { Text(stringResource(R.string.room_create)) },
-            leadingContent = { Icon(Icons.Filled.Groups, null) },
-            modifier = Modifier.clickable { onRoom() },
+            headlineContent = { Text(stringResource(R.string.episode_share)) },
+            leadingContent = { Icon(Icons.Filled.Share, null) },
+            modifier = Modifier.clickable { onShare() },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
         Spacer(Modifier.height(24.dp))

@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.animeh.app.R
@@ -62,6 +63,68 @@ fun AdOverlay(
             }
 
         is AdBreakState.Showing -> Showing(state, onSkip, onClick, modifier)
+
+        is AdBreakState.Notice -> Notice(state, modifier)
+
+        is AdBreakState.Waiting ->
+            Box(modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.88f)), Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(24.dp),
+                ) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
+                    Text(
+                        text = stringResource(R.string.ad_waiting_title),
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.ad_waiting_body, state.done, state.total),
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+    }
+}
+
+/**
+ * The card before a break: when it starts, and why there are ads at all.
+ *
+ * Over the paused episode rather than a black screen, so it reads as a pause
+ * in what you are watching and not as the episode going away.
+ */
+@Composable
+private fun Notice(state: AdBreakState.Notice, modifier: Modifier) {
+    Box(modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)), Alignment.Center) {
+        Column(
+            Modifier
+                .padding(24.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xE61B1926))
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.ad_notice_title, state.secondsLeft),
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = state.text,
+                color = Color.White.copy(alpha = 0.8f),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
     }
 }
 

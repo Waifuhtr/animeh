@@ -38,6 +38,7 @@ fun SettingsScreen(
     val apiBase by viewModel.apiBase.collectAsStateWithLifecycle()
     val canSeeServer by viewModel.canSeeServer.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val amoled by viewModel.amoled.collectAsStateWithLifecycle()
 
     val snackbarHost = remember { SnackbarHostState() }
 
@@ -71,6 +72,13 @@ fun SettingsScreen(
             AccentRow(
                 selected = settings.accent,
                 onSelect = viewModel::setAccent,
+            )
+
+            SwitchRow(
+                title = "Tam siyah tema",
+                subtitle = "OLED ekranlarda gece için: arka planlar tamamen siyah, pil de daha az gider.",
+                checked = amoled,
+                onCheckedChange = viewModel::setAmoled,
             )
 
             HorizontalDivider()

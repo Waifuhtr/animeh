@@ -51,6 +51,47 @@ data class ChatMessage(
     val at: Long = 0,
 )
 
+/** A floating reaction: a standard emoji, or `:name:` for a custom one. */
+data class RoomReaction(
+    val id: String = "",
+    val uid: String = "",
+    val name: String = "",
+    val emoji: String = "",
+    val at: Long = 0,
+)
+
+/**
+ * The room's shared ad break.
+ *
+ * One phone — the room's clock, see the player — writes it; every phone stops
+ * for it, plays its own ad and marks itself [done]. Everyone carries on once
+ * everybody present is done, or after a time limit, whichever comes first.
+ */
+data class RoomAd(
+    val id: String = "",
+    val by: String = "",
+    /** Server time the break was called. */
+    val at: Long = 0,
+    val positionMs: Long = 0,
+    val episodeId: Long = 0,
+    val done: Set<String> = emptySet(),
+)
+
+/**
+ * "Hazır mısın?": somebody asked, who said yes, and when the count-down
+ * started ([go], server time; zero until then).
+ */
+data class RoomReady(
+    val id: String = "",
+    val by: String = "",
+    val name: String = "",
+    val at: Long = 0,
+    val positionMs: Long = 0,
+    val episodeId: Long = 0,
+    val ok: Set<String> = emptySet(),
+    val go: Long = 0,
+)
+
 /**
  * The realtime half of a watch party.
  *
@@ -185,6 +226,184 @@ class WatchPartyClient @Inject constructor(
         )
     }
 
+    /** Send a floating reaction to everyone in the room. */
+    fun react(code: String, uid: String, name: String, emoji: String) {
+        val value = emoji.trim().take(REACTION_LIMIT)
+        if (value.isEmpty()) return
+
+        room(code)?.child("reactions")?.push()?.setValue(
+            mapOf(
+                "uid" to uid,
+                "name" to name,
+                "emoji" to value,
+                "at" to ServerValue.TIMESTAMP,
+            )
+        )
+    }
+
+    /**
+     * Reactions sent from now on.
+     *
+     * Only new ones: somebody joining a room should not be shown the last
+     * hour's worth of hearts all at once. "Now" is the server's clock, read
+     * from Firebase's own estimate of how far this phone's clock is off.
+     */
+    fun reactions(code: String): Flow<RoomReaction> = callbackFlow {
+        val database = firebase.database()
+        val reference = room(code)?.child("reactions")
+
+        if (database == null || reference == null) {
+            close()
+            return@callbackFlow
+        }
+
+        var query: com.google.firebase.database.Query? = null
+
+        val listener = object : com.google.firebase.database.ChildEventListener {
+            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                trySend(
+                    RoomReaction(
+                        id = snapshot.key.orEmpty(),
+                        uid = snapshot.child("uid").getValue(String::class.java).orEmpty(),
+                        name = snapshot.child("name").getValue(String::class.java).orEmpty(),
+                        emoji = snapshot.child("emoji").getValue(String::class.java).orEmpty(),
+                        at = snapshot.child("at").longValue(),
+                    )
+                )
+            }
+
+            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) = Unit
+            override fun onChildRemoved(snapshot: DataSnapshot) = Unit
+            override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) = Unit
+
+            override fun onCancelled(error: DatabaseError) {
+                ClientLog.record("Oda tepkileri kesildi", error.message)
+                close(error.toException())
+            }
+        }
+
+        val offsetRef = database.getReference(".info/serverTimeOffset")
+        val offsetListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val offset = (snapshot.getValue(Double::class.java) ?: 0.0).toLong()
+                val now = System.currentTimeMillis() + offset
+                query = reference.orderByChild("at").startAt((now - 2_000).toDouble()).also {
+                    it.addChildEventListener(listener)
+                }
+            }
+
+            override fun onCancelled(error: DatabaseError) = Unit
+        }
+        offsetRef.addListenerForSingleValueEvent(offsetListener)
+
+        awaitClose { query?.removeEventListener(listener) }
+    }
+
+    /** Call the room's ad break. Replaces whatever break was there before. */
+    fun startAd(code: String, id: String, by: String, positionMs: Long, episodeId: Long) {
+        room(code)?.child("ad")?.setValue(
+            mapOf(
+                "id" to id,
+                "by" to by,
+                "at" to ServerValue.TIMESTAMP,
+                "positionMs" to positionMs,
+                "episodeId" to episodeId,
+            )
+        )
+    }
+
+    /** This phone's ad is over. */
+    fun adDone(code: String, uid: String) {
+        room(code)?.child("ad")?.child("done")?.child(uid)?.setValue(true)
+    }
+
+    fun ad(code: String): Flow<RoomAd?> = valueFlow(code, "ad") { snapshot ->
+        if (!snapshot.exists()) return@valueFlow null
+        RoomAd(
+            id = snapshot.child("id").getValue(String::class.java).orEmpty(),
+            by = snapshot.child("by").getValue(String::class.java).orEmpty(),
+            at = snapshot.child("at").longValue(),
+            positionMs = snapshot.child("positionMs").longValue(),
+            episodeId = snapshot.child("episodeId").longValue(),
+            done = snapshot.child("done").children
+                .filter { it.getValue(Boolean::class.java) == true }
+                .mapNotNull { it.key }
+                .toSet(),
+        )
+    }
+
+    /** Ask the room "Hazır mısın?". The asker counts as ready. */
+    fun askReady(code: String, id: String, by: String, name: String, positionMs: Long, episodeId: Long) {
+        room(code)?.child("ready")?.setValue(
+            mapOf(
+                "id" to id,
+                "by" to by,
+                "name" to name,
+                "at" to ServerValue.TIMESTAMP,
+                "positionMs" to positionMs,
+                "episodeId" to episodeId,
+                "ok" to mapOf(by to true),
+            )
+        )
+    }
+
+    fun answerReady(code: String, uid: String) {
+        room(code)?.child("ready")?.child("ok")?.child(uid)?.setValue(true)
+    }
+
+    /** Start the count-down, for everyone, from the server's clock. */
+    fun goReady(code: String) {
+        room(code)?.child("ready")?.child("go")?.setValue(ServerValue.TIMESTAMP)
+    }
+
+    fun clearReady(code: String) {
+        room(code)?.child("ready")?.removeValue()
+    }
+
+    fun ready(code: String): Flow<RoomReady?> = valueFlow(code, "ready") { snapshot ->
+        if (!snapshot.exists()) return@valueFlow null
+        RoomReady(
+            id = snapshot.child("id").getValue(String::class.java).orEmpty(),
+            by = snapshot.child("by").getValue(String::class.java).orEmpty(),
+            name = snapshot.child("name").getValue(String::class.java).orEmpty(),
+            at = snapshot.child("at").longValue(),
+            positionMs = snapshot.child("positionMs").longValue(),
+            episodeId = snapshot.child("episodeId").longValue(),
+            ok = snapshot.child("ok").children
+                .filter { it.getValue(Boolean::class.java) == true }
+                .mapNotNull { it.key }
+                .toSet(),
+            go = snapshot.child("go").longValue(),
+        )
+    }
+
+    /**
+     * How far this phone's clock is from Firebase's, in milliseconds.
+     *
+     * Count-downs and time limits are measured on the server's clock: two
+     * phones can disagree by minutes.
+     */
+    fun serverOffset(): Flow<Long> = callbackFlow {
+        val reference = firebase.database()?.getReference(".info/serverTimeOffset")
+
+        if (reference == null) {
+            trySend(0L)
+            close()
+            return@callbackFlow
+        }
+
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                trySend((snapshot.getValue(Double::class.java) ?: 0.0).toLong())
+            }
+
+            override fun onCancelled(error: DatabaseError) = Unit
+        }
+
+        reference.addValueEventListener(listener)
+        awaitClose { reference.removeEventListener(listener) }
+    }
+
     /** The room's playhead, as it changes. */
     fun playback(code: String): Flow<RoomPlayback> = valueFlow(code, "state") { snapshot ->
         RoomPlayback(
@@ -284,5 +503,8 @@ class WatchPartyClient @Inject constructor(
         const val CHAT_WINDOW = 100
 
         const val MESSAGE_LIMIT = 500
+
+        /** `:a_32_letter_name:` and then some; the rules allow 40. */
+        const val REACTION_LIMIT = 40
     }
 }

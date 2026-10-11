@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.Badge
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -125,6 +126,8 @@ fun DiscoverScreen(
     /** A genre tapped on a work's page: browse it, on that work's shelf. */
     startGenre: String? = null,
     onStartGenreHandled: () -> Unit = {},
+    /** The weekly release calendar. */
+    onSchedule: () -> Unit = {},
     viewModel: DiscoverViewModel = hiltViewModel(),
 ) {
     val filters by viewModel.filters.collectAsStateWithLifecycle()
@@ -179,7 +182,7 @@ fun DiscoverScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        header { DiscoverHeader() }
+        header { DiscoverHeader(onSchedule) }
 
         header {
             SearchRow(
@@ -293,7 +296,7 @@ private fun LazyGridScope.header(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun DiscoverHeader() {
+private fun DiscoverHeader(onSchedule: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -313,7 +316,14 @@ private fun DiscoverHeader() {
                     stringResource(R.string.nav_discover),
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
                 )
+                // What comes out on which day, one tap from browsing.
+                FilledTonalButton(onClick = onSchedule) {
+                    Icon(Icons.Filled.CalendarMonth, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Takvim")
+                }
             }
 
             Spacer(Modifier.height(6.dp))

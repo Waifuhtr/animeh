@@ -264,6 +264,92 @@ final class FirebaseClient {
 	}
 
 	/**
+	 * Replace the Realtime Database rules with the ones the app needs.
+	 *
+	 * Done on request from the settings page, never on its own: rules are the
+	 * operator's to change. Uses the same service account as notifications,
+	 * asking Google for a token that may manage the database instead.
+	 *
+	 * @return true|WP_Error
+	 */
+	public static function push_rules() {
+		$settings = self::settings();
+
+		if ( '' === $settings['database_url'] ) {
+			return new WP_Error( 'animeh_rules_no_db', __( 'Realtime Database adresi boş.', 'animeh' ) );
+		}
+
+		$parsed = ServiceAccountJwt::parse( $settings['service_account'] );
+		if ( null === $parsed ) {
+			return new WP_Error( 'animeh_rules_no_account', __( 'Kuralları yüklemek için servis hesabı JSON gerekiyor.', 'animeh' ) );
+		}
+
+		$assertion = ServiceAccountJwt::sign(
+			ServiceAccountJwt::payload(
+				$parsed['client_email'],
+				time(),
+				'https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email'
+			),
+			$parsed['private_key']
+		);
+
+		if ( null === $assertion ) {
+			return new WP_Error( 'animeh_rules_sign', __( 'Servis hesabı anahtarı imzalanamadı.', 'animeh' ) );
+		}
+
+		$response = wp_remote_post(
+			ServiceAccountJwt::TOKEN_URL,
+			array(
+				'timeout' => 15,
+				'body'    => array(
+					'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+					'assertion'  => $assertion,
+				),
+			)
+		);
+
+		$decoded = is_wp_error( $response ) ? null : json_decode( (string) wp_remote_retrieve_body( $response ), true );
+		$token   = is_array( $decoded ) ? (string) ( $decoded['access_token'] ?? '' ) : '';
+
+		if ( '' === $token ) {
+			return new WP_Error( 'animeh_rules_token', __( 'Google erişim jetonu alınamadı.', 'animeh' ) );
+		}
+
+		$put = wp_remote_request(
+			$settings['database_url'] . '/.settings/rules.json',
+			array(
+				'method'  => 'PUT',
+				'timeout' => 20,
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $token,
+					'Content-Type'  => 'application/json',
+				),
+				'body'    => \Animeh\Support\FirebaseRules::json(),
+			)
+		);
+
+		if ( is_wp_error( $put ) ) {
+			return new WP_Error( 'animeh_rules_http', $put->get_error_message() );
+		}
+
+		$status = (int) wp_remote_retrieve_response_code( $put );
+		if ( $status < 200 || $status >= 300 ) {
+			$body = substr( (string) wp_remote_retrieve_body( $put ), 0, 300 );
+			( new LogRepository() )->error( 'FIREBASE_RULES', 'Kurallar yüklenemedi: ' . $status, array( 'body' => $body ) );
+
+			return new WP_Error(
+				'animeh_rules_rejected',
+				/* translators: 1: HTTP status, 2: response */
+				sprintf( __( 'Firebase kuralları kabul etmedi (%1$d): %2$s', 'animeh' ), $status, $body )
+			);
+		}
+
+		( new LogRepository() )->record( 'info', 'firebase_rules', 'Oda kuralları Firebase\'e yüklendi' );
+
+		return true;
+	}
+
+	/**
 	 * A Google access token, cached until it is nearly expired.
 	 */
 	private function access_token(): ?string {

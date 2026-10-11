@@ -30,6 +30,17 @@
         android:theme="@style/Theme.Animeh"
         tools:targetApi="34">
 
+        <!-- Shared pictures (the recap card) are handed to other apps from here. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -87,6 +98,19 @@
             manifest declares the rest of what messaging needs; this is the
             one piece that has to name a class in this app.
         -->
+        <!-- "Kaldığın yerden devam et" on the home screen. -->
+        <receiver
+            android:name=".widget.ContinueWidget"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_continue_info" />
+        </receiver>
+
         <service
             android:name=".social.AnimehMessagingService"
             android:exported="false">

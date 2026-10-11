@@ -44,6 +44,8 @@ fun ProfileScreen(
     onPublicProfile: (Long) -> Unit = {},
     onFrameShop: () -> Unit = {},
     onLeaderboard: () -> Unit = {},
+    /** This month or this year, in numbers. */
+    onRecap: () -> Unit = {},
     onShorts: () -> Unit = {},
     onEditTokProfile: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
@@ -266,7 +268,22 @@ fun ProfileScreen(
             }
         }
 
+        stats?.let { current ->
+            Spacer(Modifier.height(12.dp))
+            BadgesCard(
+                badges = remember(current) { com.animeh.app.domain.Badges.from(current) },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+
         Spacer(Modifier.height(20.dp))
+
+        ListItem(
+            headlineContent = { Text("Özetin") },
+            supportingContent = { Text("Bu ay ve bu yıl ne izledin, ne okudun; paylaşılabilir kart") },
+            leadingContent = { Icon(Icons.Filled.Insights, null) },
+            modifier = Modifier.clickable(onClick = onRecap),
+        )
 
         // The public half of the profile is a separate screen because it is
         // the one other people see: editing what is on it and reading it are

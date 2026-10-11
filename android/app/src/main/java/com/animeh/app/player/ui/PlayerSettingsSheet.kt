@@ -42,6 +42,9 @@ fun PlayerSettingsSheet(
     onSubtitle: (Long?) -> Unit,
     onSubtitleScale: (Float) -> Unit,
     onDismiss: () -> Unit,
+    sleep: SleepTimer = SleepTimer.Off,
+    /** Minutes, or null for "at the end of this episode", or -1 to turn it off. */
+    onSleep: (Int?) -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -50,6 +53,29 @@ fun PlayerSettingsSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp),
         ) {
+            // First, because it is the one asked for at night with the
+            // phone already in a hand that is about to fall asleep.
+            SectionTitle("Uyku zamanlayıcısı")
+
+            val now = android.os.SystemClock.elapsedRealtime()
+            OptionRow(label = "Kapalı", selected = sleep == SleepTimer.Off, onClick = { onSleep(-1) })
+            OptionRow(
+                label = "Bu bölüm bitince",
+                selected = sleep == SleepTimer.EndOfEpisode,
+                onClick = { onSleep(null) },
+            )
+            listOf(15, 30, 45, 60).forEach { minutes ->
+                val active = sleep as? SleepTimer.At
+                OptionRow(
+                    label = "$minutes dakika sonra",
+                    detail = active?.takeIf { it.minutes == minutes }
+                        ?.let { "${((it.endsAtElapsed - now).coerceAtLeast(0) / 60_000) + 1} dk kaldı" },
+                    selected = active?.minutes == minutes,
+                    onClick = { onSleep(minutes) },
+                )
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
             SectionTitle(stringResource(R.string.player_quality))
 
             val heights = QualityPolicy.availableHeights(state.videoSources)

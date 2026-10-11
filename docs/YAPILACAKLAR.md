@@ -18,5 +18,8 @@
 6. Arama geçmişi ve "Sana önerilenler" rafı.
 7. Galeriyi GitHub Pages'te yayınlamak.
 
+## Kurulumda yapılacak (0.6.5 eklentisi)
+- Entegrasyonlar sayfasında "Kaydederken oda kurallarını Firebase'e yükle" işaretlenip kaydedilmeli; yoksa tepkiler, ortak reklam arası ve "Hazır mısın?" çalışmaz.
+
 ## Bilinçli olarak yapılmayan
 - Alt menüde "Ana Sayfa"nın iki satıra bölünmesi yalnızca "Yönetim" sekmesi olan yönetici/moderatörlerde oluyor; normal kullanıcılarda sorun yok.

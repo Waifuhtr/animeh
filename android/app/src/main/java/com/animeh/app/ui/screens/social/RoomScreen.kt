@@ -313,7 +313,7 @@ private fun RoomBar(
  * be offering an action that fails.
  */
 @Composable
-private fun InviteSheet(
+internal fun InviteSheet(
     friends: List<com.animeh.app.data.remote.dto.UserDto>,
     onDismiss: () -> Unit,
     onInvite: (List<Long>) -> Unit,

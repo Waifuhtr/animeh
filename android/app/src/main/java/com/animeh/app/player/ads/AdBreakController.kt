@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,8 +33,22 @@ sealed interface AdBreakState {
     /** No break. The episode plays. */
     data object Idle : AdBreakState
 
+    /**
+     * The few seconds before a break: what is about to happen and why there
+     * are ads at all. The episode is already paused behind it.
+     */
+    data class Notice(val secondsLeft: Int, val text: String) : AdBreakState
+
     /** An ad has been asked for and the episode is held. */
     data object Loading : AdBreakState
+
+    /**
+     * This viewer's ad is over and the rest of the watch party's is not.
+     *
+     * Everybody in a room stops for the break together and carries on
+     * together; whoever finishes first waits here rather than running ahead.
+     */
+    data class Waiting(val done: Int, val total: Int) : AdBreakState
 
     /** An ad is on screen. */
     data class Showing(
@@ -108,8 +123,22 @@ class AdBreakController @Inject constructor(
     /** No new request before this [SystemClock.elapsedRealtime]. */
     private var retryAtMs = 0L
 
+    /**
+     * What to do when the break is over, however it ends.
+     *
+     * Kept so skipping ends it the same way as watching to the end: the
+     * episode used to stay paused after the skip button.
+     */
+    private var ended: (() -> Unit)? = null
+
+    /** The break running now, so a stale end cannot close a newer one. */
+    private var breakJob: Job? = null
+
     /** Forget the schedule. Call when the episode changes. */
     fun reset() {
+        ended = null
+        breakJob?.cancel()
+        breakJob = null
         lastPlayed = -1
         fetching?.cancel()
         fetching = null
@@ -158,6 +187,31 @@ class AdBreakController @Inject constructor(
         return true
     }
 
+    /**
+     * Treat every break up to [positionMs] as already shown.
+     *
+     * In a watch party one phone decides when the room's break is; the
+     * others call this when it happens, so that whichever phone decides next
+     * does not think the breaks it was not in charge of are still owed.
+     */
+    fun consumeUpTo(positionMs: Long) {
+        val plan = gate.current ?: return
+        lastPlayed = AdSchedule.consume(positionMs, plan.intervalMs, plan.preroll, lastPlayed)
+    }
+
+    /** Whether there is advertising on this install at all. */
+    val enabled: Boolean get() = gate.current != null
+
+    /** Draw "waiting for the others"; see [AdBreakState.Waiting]. */
+    fun hold(done: Int, total: Int) {
+        _state.value = AdBreakState.Waiting(done, total)
+    }
+
+    /** Stop waiting; the episode carries on. */
+    fun release() {
+        if (_state.value is AdBreakState.Waiting) _state.value = AdBreakState.Idle
+    }
+
     private fun prefetch(scope: CoroutineScope, plan: AdPlan, index: Int) {
         fetching = scope.launch {
             val ad = client.request(plan.tag)
@@ -198,26 +252,52 @@ class AdBreakController @Inject constructor(
     fun begin(scope: CoroutineScope, onEnded: () -> Unit) {
         val plan = gate.current ?: return onEnded()
 
-        _state.value = AdBreakState.Loading
+        breakJob?.cancel()
+
+        // Called once, whichever way the break ends: watched, skipped, failed.
+        var called = false
+        val end = {
+            if (!called) {
+                called = true
+                ended = null
+                onEnded()
+            }
+        }
+        ended = end
 
         val prepared = ready
         ready = null
 
-        scope.launch {
+        breakJob = scope.launch {
+            // The ad is asked for while the notice is up, so the notice
+            // costs the viewer nothing on top of the wait for the network.
+            val pending = if (prepared == null) async { client.request(plan.tag) } else null
+
+            if (plan.noticeMs > 0 && plan.notice.isNotBlank()) {
+                var left = ((plan.noticeMs + 999) / 1000).toInt()
+                while (left > 0) {
+                    _state.value = AdBreakState.Notice(left, plan.notice)
+                    delay(1_000)
+                    left--
+                }
+            }
+
+            _state.value = AdBreakState.Loading
+
             // Prepared ahead in every normal case; asked for here only if
             // something cleared it between the check and the call.
-            val ad = prepared ?: client.request(plan.tag)
+            val ad = prepared ?: pending?.await()
 
             if (ad == null) {
                 // No fill, no network, nothing parseable — all the same from
                 // here, and all of them mean the episode resumes now.
                 finish()
-                onEnded()
+                end()
 
                 return@launch
             }
 
-            show(ad, plan, scope, onEnded)
+            show(ad, plan, scope, end)
         }
     }
 
@@ -312,6 +392,7 @@ class AdBreakController @Inject constructor(
         (_state.value as? AdBreakState.Showing)?.let { client.report(it.ad.skipped) }
 
         finish()
+        ended?.invoke()
     }
 
     /**

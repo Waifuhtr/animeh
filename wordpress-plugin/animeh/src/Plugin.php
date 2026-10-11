@@ -22,6 +22,8 @@ use Animeh\Rest\Auth;
 use Animeh\Rest\AuthController;
 use Animeh\Rest\CatalogController;
 use Animeh\Rest\CommunityController;
+use Animeh\Rest\EmojiController;
+use Animeh\Rest\InsightsController;
 use Animeh\Rest\FontsController;
 use Animeh\Rest\JikanController;
 use Animeh\Rest\MeController;
@@ -97,6 +99,8 @@ final class Plugin {
 				( new JikanController() )->register_routes();
 				( new MangaBakaController() )->register_routes();
 				( new ShortsController() )->register_routes();
+				( new EmojiController() )->register_routes();
+				( new InsightsController() )->register_routes();
 			}
 		);
 

@@ -51,6 +51,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var settingsStore: com.animeh.app.data.prefs.SettingsStore
 
+    /** The custom emojis, for every screen that draws or picks one. */
+    @Inject lateinit var emojiRepository: com.animeh.app.data.repository.EmojiRepository
+
     /** The code this activity was opened with, if it was. */
     private var pendingRoomCode: String? = null
 
@@ -69,12 +72,17 @@ class MainActivity : ComponentActivity() {
         pendingRoomCode = roomCodeFrom(intent)
         pendingWorkId = workIdFrom(intent)
 
+        emojiRepository.refresh()
+
         setContent {
             // Collected above the theme so the whole app redraws in the new
             // colour the moment it is picked, without leaving Settings.
             val accentSlug by settingsStore.accent.collectAsStateWithLifecycle(initialValue = "")
+            val amoled by settingsStore.amoled.collectAsStateWithLifecycle(initialValue = false)
+            val emojis by emojiRepository.list.collectAsStateWithLifecycle()
 
-            AnimehTheme(accent = profileTheme(accentSlug)) {
+            androidx.compose.runtime.CompositionLocalProvider(com.animeh.app.ui.emoji.LocalEmojis provides emojis) {
+            AnimehTheme(accent = profileTheme(accentSlug), amoled = amoled) {
                 // Read from the store rather than a ViewModel so that a token
                 // refresh or a sign-out anywhere in the app immediately changes
                 // which tabs are drawn.
@@ -148,6 +156,7 @@ class MainActivity : ComponentActivity() {
                         SplashOverlay(ready = ready)
                     }
                 }
+            }
             }
         }
     }

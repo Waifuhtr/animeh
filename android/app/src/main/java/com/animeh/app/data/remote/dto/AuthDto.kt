@@ -232,6 +232,9 @@ data class AdConfigDto(
     @Serializable(with = LenientBoolean::class) val skippable: Boolean = true,
     @SerialName("skip_after") val skipAfter: Int = 5,
     @Serializable(with = LenientBoolean::class) val preroll: Boolean = false,
+    /** The card shown before each break, and for how long; blank or zero for none. */
+    val notice: String = "",
+    @SerialName("notice_seconds") val noticeSeconds: Int = 0,
 ) {
     val isUsable: Boolean get() = tag.isNotBlank() && interval > 0
 }

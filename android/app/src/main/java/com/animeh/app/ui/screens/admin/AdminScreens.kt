@@ -706,6 +706,8 @@ private val SECTIONS = listOf(
     // Not in MODERATOR_SECTIONS below: what a frame costs is an economy
     // decision, and so is the currency it is priced in.
     Triple(Routes.ADMIN_FRAMES, R.string.admin_frames, Icons.Filled.Stars),
+    // The site's own emojis, for chat, reactions and reviews.
+    Triple(Routes.ADMIN_EMOJIS, R.string.admin_emojis, Icons.Filled.EmojiEmotions),
     Triple(Routes.ADMIN_SERVER, R.string.admin_server, Icons.Filled.Settings),
     Triple(Routes.ADMIN_LOGS, R.string.admin_logs, Icons.Filled.Article),
 )

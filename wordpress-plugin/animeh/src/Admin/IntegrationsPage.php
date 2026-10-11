@@ -205,6 +205,18 @@ final class IntegrationsPage {
 							</p>
 						</td>
 					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Oda kuralları', 'animeh' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="firebase_push_rules" value="1">
+								<?php esc_html_e( 'Kaydederken oda kurallarını Firebase\'e yükle', 'animeh' ); ?>
+							</label>
+							<p class="description">
+								<?php esc_html_e( 'Birlikte izlemedeki tepkiler, ortak reklam arası ve "Hazır mısın?" geri sayımı yeni kurallar ister. İşaretleyip kaydedersen servis hesabıyla Realtime Database kuralları güncellenir (mevcut kuralların yerine geçer). İstersen aynı kuralları docs/07-firebase-kurulumu.md içinden elle de yapıştırabilirsin.', 'animeh' ); ?>
+							</p>
+						</td>
+					</tr>
 				</table>
 
 				<h2><?php esc_html_e( 'Uygulama sunucusu', 'animeh' ); ?></h2>
@@ -447,6 +459,24 @@ final class IntegrationsPage {
 							</p>
 						</td>
 					</tr>
+					<tr>
+						<th scope="row"><label for="animeh-ads-notice"><?php esc_html_e( 'Reklam öncesi not', 'animeh' ); ?></label></th>
+						<td>
+							<textarea id="animeh-ads-notice" name="ads_notice" class="large-text" rows="2"
+								maxlength="<?php echo esc_attr( (string) AdSettings::MAX_NOTICE_LENGTH ); ?>"><?php echo esc_textarea( $ads['notice'] ); ?></textarea>
+							<p>
+								<label for="animeh-ads-notice-seconds">
+									<?php esc_html_e( 'Not şu kadar saniye gösterilsin (0: gösterme):', 'animeh' ); ?>
+								</label>
+								<input type="number" id="animeh-ads-notice-seconds" name="ads_notice_seconds" class="small-text"
+									min="0" max="<?php echo esc_attr( (string) AdSettings::MAX_NOTICE_SECONDS ); ?>"
+									value="<?php echo esc_attr( (string) $ads['notice_seconds'] ); ?>">
+							</p>
+							<p class="description">
+								<?php esc_html_e( 'Her reklamdan önce, tek başına ve birlikte izlerken, "Reklam N saniye içinde başlıyor" başlığıyla bu yazı gösterilir.', 'animeh' ); ?>
+							</p>
+						</td>
+					</tr>
 				</table>
 
 				<?php submit_button( __( 'Kaydet', 'animeh' ) ); ?>
@@ -510,6 +540,13 @@ final class IntegrationsPage {
 			$notices[] = array( 'type' => 'error', 'text' => $firebase->get_error_message() );
 		}
 
+		if ( isset( $_POST['firebase_push_rules'] ) ) {
+			$pushed = FirebaseClient::push_rules();
+			$notices[] = $pushed instanceof WP_Error
+				? array( 'type' => 'error', 'text' => $pushed->get_error_message() )
+				: array( 'type' => 'success', 'text' => __( 'Oda kuralları Firebase\'e yüklendi.', 'animeh' ) );
+		}
+
 		update_option( AuthController::REGISTRATION_OPTION, isset( $_POST['registration_open'] ) ? 1 : 0, true );
 
 		$fingerprints = AppLinks::save(
@@ -553,6 +590,8 @@ final class IntegrationsPage {
 				'skippable'  => isset( $_POST['ads_skippable'] ),
 				'skip_after' => isset( $_POST['ads_skip_after'] ) ? (string) wp_unslash( $_POST['ads_skip_after'] ) : '',
 				'preroll'    => isset( $_POST['ads_preroll'] ),
+				'notice'         => isset( $_POST['ads_notice'] ) ? (string) wp_unslash( $_POST['ads_notice'] ) : '',
+				'notice_seconds' => isset( $_POST['ads_notice_seconds'] ) ? (string) wp_unslash( $_POST['ads_notice_seconds'] ) : '',
 			)
 		);
 

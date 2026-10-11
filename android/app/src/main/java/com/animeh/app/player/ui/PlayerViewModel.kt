@@ -16,12 +16,23 @@ import com.animeh.app.player.PlaybackController
 import com.animeh.app.player.ads.AdBreakController
 import com.animeh.app.player.ads.AdBreakState
 import com.animeh.app.player.QualitySelection
+import com.animeh.app.social.ChatMessage
+import com.animeh.app.social.RoomAd
+import com.animeh.app.social.RoomMember
+import com.animeh.app.social.RoomReaction
+import com.animeh.app.social.RoomReady
 import com.animeh.app.social.WatchPartySession
 import dagger.hilt.android.lifecycle.HiltViewModel
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +61,7 @@ class PlayerViewModel @Inject constructor(
     val controller: PlaybackController,
     val adBreak: AdBreakController,
     private val party: WatchPartySession,
+    private val social: com.animeh.app.data.repository.SocialRepository,
 ) : ViewModel() {
 
     private val _loadState = MutableStateFlow<UiState<Playback>>(UiState.Loading)
@@ -128,16 +140,88 @@ class PlayerViewModel @Inject constructor(
      *   the room screen is built from. Not called when the room could not be
      *   opened; the player carries on playing, which is the right failure.
      */
-    fun openRoom(onOpened: (String) -> Unit) {
+    fun openRoom() {
         val episodeId = currentEpisodeId
-        if (episodeId <= 0) return
+        if (episodeId <= 0 || party.room.value != null) return
 
         viewModelScope.launch {
-            val result = party.open(episodeId)
+            when (val result = party.open(episodeId)) {
+                is AppResult.Success -> {
+                    // Where this phone is, said at once: the room starts from
+                    // the person who opened it, and a friend joining a minute
+                    // later has to find something to sync to. Waiting for the
+                    // next play or pause is how the room used to start empty.
+                    broadcast()
+                    _roomEvents.emit(RoomEvent.Opened(result.data.code))
+                }
 
-            if (result is AppResult.Success) onOpened(result.data.code)
+                is AppResult.Failure -> _roomEvents.emit(RoomEvent.Failed(result.error))
+            }
         }
     }
+
+    /** Leave the watch party; the episode keeps playing here. */
+    fun leaveRoom() {
+        viewModelScope.launch {
+            party.leave()
+            adBreak.release()
+        }
+    }
+
+    private val _friends = MutableStateFlow<List<com.animeh.app.data.remote.dto.UserDto>>(emptyList())
+
+    /** Friends to invite, loaded when the invite sheet opens. */
+    val friends: StateFlow<List<com.animeh.app.data.remote.dto.UserDto>> = _friends.asStateFlow()
+
+    fun loadFriends() {
+        viewModelScope.launch {
+            (social.friends() as? AppResult.Success)?.let { _friends.value = it.data.friends }
+        }
+    }
+
+    /** Send invitations; the screen says how many arrived. */
+    fun invite(ids: List<Long>, onDone: (invited: Int, notified: Int) -> Unit) {
+        viewModelScope.launch {
+            when (val result = party.invite(ids)) {
+                is AppResult.Success -> onDone(result.data.invited, result.data.notified)
+                is AppResult.Failure -> _roomEvents.emit(RoomEvent.Failed(result.error))
+            }
+        }
+    }
+
+    /** Say something in the room. */
+    fun sendChat(text: String) {
+        if (text.isBlank()) return
+        party.send(text)
+    }
+
+    private var lastReactionAt = 0L
+
+    /** A floating reaction, at most a couple a second from one phone. */
+    fun react(emoji: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastReactionAt < REACTION_GAP_MS) return
+        lastReactionAt = now
+        party.react(emoji)
+    }
+
+    /* ── "Hazır mısın?" ───────────────────────────────────────────────── */
+
+    /** Ask the room to start together. Everyone pauses where this phone is. */
+    fun askReady() {
+        if (party.room.value == null || currentEpisodeId <= 0) return
+
+        controller.pause()
+        val state = controller.state.value
+        party.askReady(java.util.UUID.randomUUID().toString().take(12), state.positionMs, currentEpisodeId)
+    }
+
+    fun answerReady() = party.answerReady()
+
+    /** Start the count-down now, whoever has answered. */
+    fun startReadyNow() = party.goReady()
+
+    fun cancelReady() = party.clearReady()
 
     /**
      * The episode this player is on.
@@ -173,12 +257,22 @@ class PlayerViewModel @Inject constructor(
             controller.state.collect { state ->
                 if (!state.phase.isPlaying) return@collect
 
-                // Never during a watch party. The break would pause this
-                // viewer, that pause would be published to the room, and
-                // everybody else's episode would stop for an ad they cannot
-                // see. Synchronised playback and an interruption one person
-                // gets are not compatible, so the room wins.
-                if (party.room.value != null) return@collect
+                // In a watch party the break is the room's, not this
+                // phone's: one phone — the room's clock — decides it is due
+                // and calls it, and every phone, this one included, stops
+                // for it through [followRoomAds]. An ad only one person got
+                // used to pause everyone else's episode for nothing.
+                if (party.room.value != null) {
+                    if (!isRoomClock()) return@collect
+                    if (!adBreak.dueNow(viewModelScope, state.positionMs, state.durationMs)) return@collect
+
+                    party.startAd(
+                        java.util.UUID.randomUUID().toString().take(12),
+                        state.positionMs,
+                        currentEpisodeId,
+                    )
+                    return@collect
+                }
 
                 if (!adBreak.dueNow(viewModelScope, state.positionMs, state.durationMs)) return@collect
 
@@ -208,6 +302,13 @@ class PlayerViewModel @Inject constructor(
         controller.onCompleted = {
             viewModelScope.launch {
                 val state = controller.state.value
+
+                // "Bölüm bitince dur": this is the end, so stop here.
+                if (_sleep.value == SleepTimer.EndOfEpisode) {
+                    _sleep.value = SleepTimer.Off
+                    return@launch
+                }
+
                 if (state.autoplayNext) {
                     state.next?.let { open(it.id) }
                 }
@@ -231,6 +332,218 @@ class PlayerViewModel @Inject constructor(
 
     /** The room this device is in, for the screen to draw. */
     val room = party.room
+
+    /** Whether watch parties can be offered on this install at all. */
+    val partyAvailable: StateFlow<Boolean> get() = party.available
+
+    /** This phone, as the room knows it. */
+    val myUid: String get() = party.uid
+
+    /** Who is in the room right now. */
+    val members: StateFlow<List<RoomMember>> = party.members()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The room's chat, oldest first. */
+    val chat: StateFlow<List<ChatMessage>> = party.chat()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Reactions as they arrive, for the floating layer. */
+    val reactions: SharedFlow<RoomReaction> = party.reactions()
+        .shareIn(viewModelScope, SharingStarted.Eagerly)
+
+    /** The room's shared ad break, if one was ever called. */
+    private val roomAd: StateFlow<RoomAd?> = party.ad()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val roomReady: StateFlow<RoomReady?> = party.ready()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Firebase's clock minus this phone's. */
+    private val serverOffset: StateFlow<Long> = party.serverOffset()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
+
+    private fun serverNow(): Long = System.currentTimeMillis() + serverOffset.value
+
+    /** Things the screen says once: the room opened, it could not. */
+    private val _roomEvents = MutableSharedFlow<RoomEvent>(extraBufferCapacity = 4)
+    val roomEvents: SharedFlow<RoomEvent> = _roomEvents.asSharedFlow()
+
+    private val _ready = MutableStateFlow<ReadyUi?>(null)
+
+    /** "Hazır mısın?" as the screen draws it; null when nobody asked. */
+    val ready: StateFlow<ReadyUi?> = _ready.asStateFlow()
+
+    /**
+     * Which phone decides when the room's ad break is.
+     *
+     * One clock for the room, so there is one break and not one per phone:
+     * the present member with the smallest id. Deterministic on every phone
+     * without anyone having to agree on anything, and when that phone leaves
+     * the next one takes over by itself.
+     */
+    private fun isRoomClock(): Boolean {
+        val ids = members.value.map { it.uid }.filter { it.isNotBlank() }.sorted()
+        return if (ids.isEmpty()) party.isHost else ids.first() == party.uid
+    }
+
+    /** The last shared break this phone stopped for. */
+    private var handledAdId = ""
+
+    private var adWaitJob: Job? = null
+
+    /**
+     * Stop for the room's break, play this phone's ad, then wait for the
+     * rest of the room.
+     */
+    private fun followRoomAds() {
+        viewModelScope.launch {
+            roomAd.collect { ad ->
+                if (ad == null || ad.id.isBlank() || ad.id == handledAdId) return@collect
+                if (party.room.value == null) return@collect
+
+                handledAdId = ad.id
+
+                // Old news: a break called before this phone arrived.
+                if (ad.at > 0 && serverNow() - ad.at > AD_WAIT_LIMIT_MS) return@collect
+                if (ad.episodeId != 0L && ad.episodeId != currentEpisodeId) return@collect
+
+                // Whichever phone calls the next break must not owe this one.
+                adBreak.consumeUpTo(ad.positionMs)
+
+                controller.pause()
+                if (kotlin.math.abs(controller.state.value.positionMs - ad.positionMs) > SYNC_TOLERANCE_MS) {
+                    controller.seekTo(ad.positionMs)
+                }
+
+                ClientLog.record("Ortak reklam arası", "oda arası ${ad.id}, ${ad.positionMs / 1000}. sn")
+
+                adBreak.begin(viewModelScope) {
+                    party.adDone()
+                    waitForRoom(ad.id, ad.at)
+                }
+            }
+        }
+    }
+
+    /**
+     * Hold until everyone present has finished their ad, or until the time
+     * limit — a phone that lost its connection or never got an ad must not
+     * keep the room waiting.
+     */
+    private fun waitForRoom(id: String, at: Long) {
+        adWaitJob?.cancel()
+        adWaitJob = viewModelScope.launch {
+            while (isActive) {
+                val ad = roomAd.value
+                val present = members.value.map { it.uid }.filter { it.isNotBlank() }.toSet().ifEmpty { setOf(party.uid) }
+                val done = if (ad?.id == id) ad.done else present
+
+                val everyone = present.all { it in done }
+                val expired = at > 0 && serverNow() - at > AD_WAIT_LIMIT_MS
+                if (everyone || expired || party.room.value == null) break
+
+                adBreak.hold(present.count { it in done }.coerceAtLeast(1), present.size)
+                delay(500)
+            }
+
+            adBreak.release()
+            controller.play()
+        }
+    }
+
+    /** Follow "Hazır mısın?" and run the count-down when it starts. */
+    private fun followReady() {
+        viewModelScope.launch {
+            var startedGo = 0L
+
+            while (isActive) {
+                val ready = roomReady.value
+                val now = serverNow()
+
+                if (ready == null || party.room.value == null || (ready.at > 0 && now - ready.at > READY_LIMIT_MS)) {
+                    _ready.value = null
+                    delay(400)
+                    continue
+                }
+
+                val present = members.value.map { it.uid }.filter { it.isNotBlank() }.toSet().ifEmpty { setOf(party.uid) }
+                val okCount = present.count { it in ready.ok }
+                val asker = ready.by == party.uid
+
+                // The one who asked starts it once everybody has answered.
+                if (asker && ready.go == 0L && okCount >= present.size) party.goReady()
+
+                val countdown = if (ready.go > 0) {
+                    val left = ready.go + COUNTDOWN_MS - now
+                    if (left <= 0 && startedGo != ready.go) {
+                        startedGo = ready.go
+                        if (ready.episodeId == currentEpisodeId &&
+                            kotlin.math.abs(controller.state.value.positionMs - ready.positionMs) > SYNC_TOLERANCE_MS
+                        ) {
+                            controller.seekTo(ready.positionMs)
+                        }
+                        controller.play()
+                        // Tidied by whoever asked, a moment after it is over.
+                        if (asker) launch { delay(1_500); party.clearReady() }
+                    }
+                    ((left + 999) / 1000).toInt().coerceAtLeast(0)
+                } else {
+                    null
+                }
+
+                _ready.value = if (countdown == 0) {
+                    null
+                } else {
+                    ReadyUi(
+                        askerName = ready.name,
+                        mine = asker,
+                        answered = party.uid in ready.ok,
+                        ready = okCount,
+                        total = present.size,
+                        countdown = countdown,
+                    )
+                }
+
+                delay(if (countdown != null) 100 else 300)
+            }
+        }
+    }
+
+    /* ── Sleep timer ──────────────────────────────────────────────────── */
+
+    private val _sleep = MutableStateFlow<SleepTimer>(SleepTimer.Off)
+    val sleep: StateFlow<SleepTimer> = _sleep.asStateFlow()
+
+    private var sleepJob: Job? = null
+
+    /** Pause after [minutes], or at the end of this episode when null. */
+    fun setSleepTimer(minutes: Int?) {
+        sleepJob?.cancel()
+        if (minutes == null) {
+            _sleep.value = SleepTimer.EndOfEpisode
+            return
+        }
+
+        val endsAt = SystemClock.elapsedRealtime() + minutes * 60_000L
+        _sleep.value = SleepTimer.At(endsAt, minutes)
+        sleepJob = viewModelScope.launch {
+            delay(minutes * 60_000L)
+            controller.pause()
+            _sleep.value = SleepTimer.Off
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepJob?.cancel()
+        _sleep.value = SleepTimer.Off
+    }
+
+    // After every flow above exists: an init block runs where it is written,
+    // and the room's flows are declared below the first one.
+    init {
+        followRoomAds()
+        followReady()
+    }
 
     private var roomJob: Job? = null
 
@@ -281,7 +594,21 @@ class PlayerViewModel @Inject constructor(
         roomJob = viewModelScope.launch {
             party.playback().collect { remote ->
                 if (remote.by.isBlank() || remote.by == party.uid) return@collect
-                if (remote.episodeId != 0L && remote.episodeId != currentEpisodeId) return@collect
+
+                // Somebody moved the room to another episode: go with them.
+                // Opening it re-subscribes, and Firebase hands the new
+                // subscription the room's state again, so the position and
+                // the play state land once the episode is loaded.
+                if (remote.episodeId != 0L && remote.episodeId != currentEpisodeId) {
+                    ClientLog.record("Oda bölüm değiştirdi", "$currentEpisodeId → ${remote.episodeId}")
+                    open(remote.episodeId, followingRoom = true)
+                    return@collect
+                }
+
+                // Mid-break, this phone is showing its own ad or waiting for
+                // the others; a play from a phone that finished first must
+                // not start the episode under somebody's advert.
+                if (adBreak.state.value !is AdBreakState.Idle) return@collect
 
                 appliedPlaying = remote.playing
                 appliedAt = SystemClock.elapsedRealtime()
@@ -359,7 +686,8 @@ class PlayerViewModel @Inject constructor(
                 // stop the moment somebody opened an episode; a guest's
                 // arrival published at all would drag the room back to
                 // wherever that one phone happened to resume from.
-                if (first && !(playing && party.isHost)) return@collect
+                if (first && !(playing && (party.isHost || leadingEpisodeChange))) return@collect
+                if (first) leadingEpisodeChange = false
 
                 // The echo of a remote change, arriving through ExoPlayer's
                 // own listener a moment after it was applied.
@@ -446,11 +774,29 @@ class PlayerViewModel @Inject constructor(
      */
     fun adClicked(): String? = adBreak.clicked()
 
-    fun open(episodeId: Long) {
+    /**
+     * Whether this phone moved the room to the episode it is opening.
+     *
+     * Its first settled state is then announced like the host's is: the
+     * others are switching to this episode and have to find where it is.
+     */
+    private var leadingEpisodeChange = false
+
+    fun open(episodeId: Long) = open(episodeId, followingRoom = false)
+
+    private fun open(episodeId: Long, followingRoom: Boolean) {
+        // In a room, an episode picked here takes the room with it; one
+        // arrived at by following the room is not announced back.
+        if (party.room.value != null && !followingRoom && episodeId != currentEpisodeId && currentEpisodeId > 0) {
+            leadingEpisodeChange = true
+            party.publish(0L, false, episodeId)
+        }
+
         // Break three of the last episode says nothing about this one, and an
         // ad that is mid-flight belongs to a player that is about to be
         // handed a different file.
         adBreak.reset()
+        adWaitJob?.cancel()
 
         currentEpisodeId = episodeId
         _loadState.value = UiState.Loading
@@ -524,6 +870,24 @@ class PlayerViewModel @Inject constructor(
 
                     followRoom()
                     publishLocalPlayback()
+
+                    // "Odadan girince bölüm hiç yüklenmiyor" was reported and
+                    // could not be reproduced here. If it happens again, the
+                    // device log says what the player was doing.
+                    if (party.room.value != null) {
+                        launch {
+                            delay(ROOM_OPEN_WATCHDOG_MS)
+                            val state = controller.state.value
+                            if (!state.phase.isSettled && currentEpisodeId == episodeId) {
+                                ClientLog.record(
+                                    "Odada bölüm açılmadı",
+                                    "bölüm $episodeId, durum ${state.phase::class.simpleName}, " +
+                                        "uyarı bekliyor: ${_adultGate.value != null}, reklam: ${adBreak.state.value::class.simpleName}, " +
+                                        "kaynak sayısı: ${playback.videos.size}",
+                                )
+                            }
+                        }
+                    }
 
                     // After the payload, not with it: the episode page can
                     // draw its header from what has already arrived while
@@ -627,5 +991,44 @@ class PlayerViewModel @Inject constructor(
          * short enough that a failed one does not leave the wait hanging.
          */
         const val SETTLE_TIMEOUT_MS = 15_000L
+
+        /** Longest a room waits for everyone's ad before carrying on. */
+        const val AD_WAIT_LIMIT_MS = 90_000L
+
+        /** How long "Hazır mısın?" stays up without the count-down starting. */
+        const val READY_LIMIT_MS = 120_000L
+
+        /** 3, 2, 1. */
+        const val COUNTDOWN_MS = 3_000L
+
+        /** How long a room's episode may take to open before it is logged. */
+        const val ROOM_OPEN_WATCHDOG_MS = 20_000L
+
+        /** Between two reactions from one phone. */
+        const val REACTION_GAP_MS = 400L
     }
+}
+
+/** Something the player screen says once about the watch party. */
+sealed interface RoomEvent {
+    data class Opened(val code: String) : RoomEvent
+    data class Failed(val error: AppError) : RoomEvent
+}
+
+/** "Hazır mısın?", as drawn. [countdown] is null until it starts. */
+data class ReadyUi(
+    val askerName: String,
+    val mine: Boolean,
+    val answered: Boolean,
+    val ready: Int,
+    val total: Int,
+    val countdown: Int?,
+)
+
+/** When this player will stop by itself. */
+sealed interface SleepTimer {
+    data object Off : SleepTimer
+    data object EndOfEpisode : SleepTimer
+    /** At [endsAtElapsed] on the [SystemClock.elapsedRealtime] clock. */
+    data class At(val endsAtElapsed: Long, val minutes: Int) : SleepTimer
 }

@@ -113,6 +113,7 @@ class NovelAdminFlowTest {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
         val userApi: UserApi = fake { _, _ -> null }
         val library = LibraryRepository(
+            context,
             userApi,
             fake { _, _ -> null },
             fake { _, _ -> null },

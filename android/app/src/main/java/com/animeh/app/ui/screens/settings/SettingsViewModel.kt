@@ -48,6 +48,14 @@ class SettingsViewModel @Inject constructor(
 
     fun setAccent(slug: String) = update { settingsStore.setAccent(slug) }
 
+    /** Pure black grounds; kept apart from [LocalSettings], which syncs to the account. */
+    val amoled: StateFlow<Boolean> = settingsStore.amoled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setAmoled(value: Boolean) {
+        viewModelScope.launch { settingsStore.setAmoled(value) }
+    }
+
     fun setQuality(value: String) = update { settingsStore.setQuality(value) }
     fun setSubtitleLanguage(value: String) = update { settingsStore.setSubtitleLanguage(value) }
     fun setSubtitlesEnabled(value: Boolean) = update { settingsStore.setSubtitlesEnabled(value) }

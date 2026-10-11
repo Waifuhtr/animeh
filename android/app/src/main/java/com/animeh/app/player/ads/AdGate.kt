@@ -49,6 +49,8 @@ class AdGate @Inject constructor() {
                 skippable = config.skippable,
                 skipAfterMs = config.skipAfter.coerceAtLeast(0).toLong() * 1_000L,
                 preroll = config.preroll,
+                notice = config.notice.trim(),
+                noticeMs = config.noticeSeconds.coerceIn(0, 10).toLong() * 1_000L,
             )
         }
 
@@ -81,6 +83,9 @@ data class AdPlan(
     val skippable: Boolean,
     val skipAfterMs: Long,
     val preroll: Boolean,
+    /** The card before each break, and how long it stays; blank or zero for none. */
+    val notice: String = "",
+    val noticeMs: Long = 0,
 ) {
     /**
      * When the skip button may appear, given what the ad itself asked for.

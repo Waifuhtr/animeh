@@ -177,6 +177,8 @@ private fun ReviewComposer(
 
             Spacer(Modifier.height(12.dp))
 
+            var emojiPicker by remember { mutableStateOf(false) }
+
             OutlinedTextField(
                 value = body,
                 onValueChange = { body = it },
@@ -185,7 +187,22 @@ private fun ReviewComposer(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            if (emojiPicker) {
+                com.animeh.app.ui.emoji.EmojiPickerSheet(
+                    title = "Eleştiriye emoji ekle",
+                    onPick = { value ->
+                        body += value
+                        emojiPicker = false
+                    },
+                    onDismiss = { emojiPicker = false },
+                )
+            }
+
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // The site's own emojis as well as the phone's, typed in as
+                // `:name:` and drawn as pictures wherever the review is read.
+                com.animeh.app.ui.emoji.EmojiButton(onClick = { emojiPicker = true })
+                Spacer(Modifier.width(4.dp))
                 Checkbox(checked = spoiler, onCheckedChange = { spoiler = it })
                 Text(
                     stringResource(R.string.reviews_spoiler_mark),
@@ -307,7 +324,7 @@ private fun ReviewRow(
                         }
                     }
                 } else {
-                    Text(review.body, style = MaterialTheme.typography.bodyMedium)
+                    com.animeh.app.ui.emoji.EmojiText(review.body, style = MaterialTheme.typography.bodyMedium)
                 }
             }
 

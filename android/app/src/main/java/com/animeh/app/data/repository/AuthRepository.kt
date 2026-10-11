@@ -36,6 +36,7 @@ class AuthRepository @Inject constructor(
     private val settingsStore: SettingsStore,
     private val localData: LocalAccountData,
     private val snapshotCache: SnapshotCache,
+    private val achievements: javax.inject.Provider<com.animeh.app.domain.AchievementCenter>,
 ) {
 
     val authState: StateFlow<AuthState> = sessionStore.state
@@ -151,6 +152,8 @@ class AuthRepository @Inject constructor(
             .also { result ->
                 if (result is AppResult.Success) {
                     sessionStore.updateUser(result.data.user)
+                    // A badge earned since the last look gets its card.
+                    achievements.get().onStats(result.data.user.id, result.data.stats)
                     // The server's copy wins on a fresh sign-in, so preferences
                     // follow the account to a new device.
                     settingsStore.applyRemote(result.data.settings)

@@ -82,17 +82,14 @@ fun BadgesCard(badges: List<Badge>, modifier: Modifier = Modifier) {
     }
 
     open?.let { badge ->
-        AlertDialog(
-            onDismissRequest = { open = null },
-            icon = { Text(badge.emoji, fontSize = 36.sp) },
-            title = { Text(badge.title) },
-            text = {
-                Text(
-                    badge.description + "\n\n" +
-                        if (badge.earned) "Kazandın!" else "İlerleme: ${badge.current} / ${badge.target}",
-                )
-            },
-            confirmButton = { TextButton(onClick = { open = null }) { Text("Tamam") } },
+        // The same card a newly earned badge gets; a locked one shows how
+        // far along it is instead.
+        com.animeh.app.ui.achievement.AchievementOverlay(
+            badge = badge,
+            earned = earned,
+            total = badges.size,
+            unlocked = badge.earned,
+            onDismiss = { open = null },
         )
     }
 }

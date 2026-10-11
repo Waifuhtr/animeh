@@ -111,6 +111,14 @@ class SettingsStore @Inject constructor(
 
     suspend fun setAmoled(value: Boolean) = edit { it[KEY_AMOLED] = value }
 
+    /** Badges an account has already been shown the card for; null before the first look. */
+    fun seenBadges(userId: Long): Flow<Set<String>?> = context.dataStore.data.map { prefs ->
+        prefs[stringSetPreferencesKey("badges_seen_$userId")]
+    }
+
+    suspend fun setSeenBadges(userId: Long, ids: Set<String>) =
+        edit { it[stringSetPreferencesKey("badges_seen_$userId")] = ids }
+
     /** Whether the one-page introduction has been seen. */
     val introSeen: Flow<Boolean> = context.dataStore.data.map { it[KEY_INTRO_SEEN] == true }
 

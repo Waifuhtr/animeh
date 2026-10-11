@@ -33,6 +33,7 @@ import javax.inject.Singleton
 @Singleton
 class LibraryRepository @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
+    private val achievements: javax.inject.Provider<com.animeh.app.domain.AchievementCenter>,
     private val userApi: UserApi,
     private val libraryDao: LibraryDao,
     private val progressDao: ProgressDao,
@@ -205,6 +206,9 @@ class LibraryRepository @Inject constructor(
                 synced = false,
             )
         )
+
+        // Just finished: a badge may have come with it.
+        if (completed && existing?.completed != true) achievements.get().somethingFinished()
 
         // The home-screen card follows along (at most once a minute).
         com.animeh.app.widget.ContinueWidget.requestUpdate(appContext)

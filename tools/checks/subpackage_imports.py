@@ -120,7 +120,9 @@ def uses(body, symbol, kind):
         return re.search(rf"(?<![\w.]){symbol}\s*[({{]", body) or re.search(rf"\.{symbol}\s*[({{]", body)
     if kind == UNIT:
         return re.search(rf"\d\s*\.\s*{symbol}\b", body)
-    return re.search(rf"(?<![\w.]){symbol}\b\s*(?![:=][^=])", body)
+    # The lookahead takes the spaces itself: `\s*` before it could match none
+    # of them and let `imageLoader = …`, a named argument, through as a use.
+    return re.search(rf"(?<![\w.]){symbol}\b(?!\s*[:=][^=])", body)
 
 def declared_here(body, symbol):
     # `val Float.dp`, `fun Modifier.shimmer`, `private val dp`, `class Foo`

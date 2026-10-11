@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.animeh.app.data.remote.dto.EmojiDto
 import com.animeh.app.player.ads.AdBreakState
 import com.animeh.app.player.ui.AdOverlay
@@ -226,6 +228,41 @@ class PartyGalleryTest {
         }
         settle()
         shot("56-emoji-secici", "Emoji seçici (özel emojiler)", "Birlikte izle")
+    }
+
+    @Test
+    fun invite() {
+        compose.setContent {
+            Frame {
+                com.animeh.app.ui.screens.social.InviteSheet(
+                    friends = listOf(
+                        com.animeh.app.data.remote.dto.UserDto(id = 2, username = "waifuhr", avatar = demo.apiBase.substringBefore("/wp-json") + "/img/avatar-2.png"),
+                        com.animeh.app.data.remote.dto.UserDto(id = 3, username = "mert", displayName = "Mert", avatar = demo.apiBase.substringBefore("/wp-json") + "/img/avatar-3.png"),
+                    ),
+                    onDismiss = {},
+                    onInvite = {},
+                )
+            }
+        }
+        settle()
+        compose.onNodeWithText("waifuhr").performClick()
+        settle(8)
+        shot("57-davet-penceresi", "Birlikte izle · arkadaş davet et", "Birlikte izle")
+    }
+
+    @Test
+    fun achievement() {
+        val badge = com.animeh.app.domain.Badges.from(
+            com.animeh.app.data.remote.dto.UserStatsDto(episodesCompleted = 51)
+        ).first { it.id == "marathon" }
+
+        compose.setContent {
+            Frame {
+                com.animeh.app.ui.achievement.AchievementOverlay(badge = badge, earned = 4, total = 11, onDismiss = {})
+            }
+        }
+        settle(30)
+        shot("58-basarim-acildi", "Başarım açıldı kartı", "Uygulama")
     }
 
     private fun settle(rounds: Int = 20) {

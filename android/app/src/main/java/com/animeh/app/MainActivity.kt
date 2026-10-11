@@ -54,6 +54,9 @@ class MainActivity : ComponentActivity() {
     /** The custom emojis, for every screen that draws or picks one. */
     @Inject lateinit var emojiRepository: com.animeh.app.data.repository.EmojiRepository
 
+    /** Cards for badges just earned. */
+    @Inject lateinit var achievements: com.animeh.app.domain.AchievementCenter
+
     /** The code this activity was opened with, if it was. */
     private var pendingRoomCode: String? = null
 
@@ -154,6 +157,11 @@ class MainActivity : ComponentActivity() {
                         }
 
                         SplashOverlay(ready = ready)
+
+                        // A badge just earned, once the app is on screen.
+                        if (ready && introSeen) {
+                            com.animeh.app.ui.achievement.AchievementHost(achievements)
+                        }
                     }
                 }
             }

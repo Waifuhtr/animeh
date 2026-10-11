@@ -114,6 +114,7 @@ class NovelAdminFlowTest {
         val userApi: UserApi = fake { _, _ -> null }
         val library = LibraryRepository(
             context,
+            { error("not used here") },
             userApi,
             fake { _, _ -> null },
             fake { _, _ -> null },

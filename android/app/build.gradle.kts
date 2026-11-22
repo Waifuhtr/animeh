@@ -29,8 +29,8 @@ android {
         applicationId = "com.animeh.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.6.8"
+        versionCode = 10
+        versionName = "0.6.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -175,6 +175,7 @@ dependencies {
     implementation(libs.retrofit.serialization)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
+    implementation(libs.okhttp.dnsoverhttps)
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.androidx.room.runtime)

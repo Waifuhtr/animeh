@@ -92,7 +92,7 @@ data class EquipFrameDto(
 )
 
 @Serializable
-data class ThemeDto(val theme: String = "amethyst")
+data class ThemeDto(val theme: String = "shu")
 
 @Serializable
 data class FrameEnvelopeDto(val frame: FrameDto = FrameDto())
@@ -117,7 +117,7 @@ data class LeaderboardEntryDto(
     val username: String = "",
     val avatar: String = "",
     val frame: FrameDto? = null,
-    val theme: String = "amethyst",
+    val theme: String = "shu",
     @SerialName("is_me") val isMe: Boolean = false,
 )
 

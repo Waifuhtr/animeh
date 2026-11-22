@@ -25,9 +25,10 @@ namespace Animeh\Support;
 final class ProfileTheme {
 
 	/**
-	 * What a profile looks like when nobody has chosen: the app's own accent.
+	 * What a profile looks like when nobody has chosen: the app's own accent,
+	 * vermilion since 0.6.7. 'amethyst' stays valid for those who picked it.
 	 */
-	public const DEFAULT_THEME = 'amethyst';
+	public const DEFAULT_THEME = 'shu';
 
 	/**
 	 * Every theme, in the order the palette shows them.
@@ -38,6 +39,7 @@ final class ProfileTheme {
 	 * @var string[]
 	 */
 	public const THEMES = array(
+		'shu',
 		'amethyst',
 		'sakura',
 		'ocean',

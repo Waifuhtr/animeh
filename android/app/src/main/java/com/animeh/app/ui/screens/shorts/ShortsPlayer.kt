@@ -1,7 +1,9 @@
 package com.animeh.app.ui.screens.shorts
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -20,6 +22,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,7 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.io.File
-import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The feed's engine.
@@ -95,6 +98,14 @@ private object PathCacheKeys : CacheKeyFactory {
     }
 }
 
+/** How far ahead to warm, and how much of each, on one kind of line. */
+data class WarmPlan(
+    val ahead: Int,
+    val firstBytes: Long,
+    val restBytes: Long,
+    val delayMs: Long,
+)
+
 @OptIn(UnstableApi::class)
 class ShortsPlayer(
     context: Context,
@@ -154,8 +165,34 @@ class ShortsPlayer(
 
     private val warming = CoroutineScope(Dispatchers.IO + warmingJob)
 
-    /** Keys already pulled down, so a scroll back up does not fetch again. */
-    private val warmed: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+    /**
+     * How many bytes of each video are already down, by cache key.
+     *
+     * Recorded only once a write has finished. The first version marked a
+     * video as warmed before writing it, so a swipe that cancelled the write
+     * halfway left it marked forever and it was never warmed again.
+     */
+    private val warmed = ConcurrentHashMap<String, Long>()
+
+    private val appContext = context.applicationContext
+
+    /**
+     * The player's own throughput estimate, shared so the warmer can read it.
+     *
+     * The process-wide instance: it remembers the connection across visits
+     * to the feed instead of starting every visit from a guess.
+     */
+    private val bandwidth: DefaultBandwidthMeter = DefaultBandwidthMeter.getSingletonInstance(context)
+
+    /**
+     * What the warmer itself measured, bits per second, smoothed.
+     *
+     * The player's estimate only moves while the player downloads; the
+     * warmer moves far more bytes than the player on a fast swipe, so its
+     * own figure is the fresher one when there is one.
+     */
+    @Volatile
+    private var measuredBps: Long = 0L
 
     private var warmJob: Job? = null
 
@@ -196,6 +233,7 @@ class ShortsPlayer(
 
         exo = ExoPlayer.Builder(context)
             .setLoadControl(loadControl)
+            .setBandwidthMeter(bandwidth)
             .setMediaSourceFactory(DefaultMediaSourceFactory(cached))
             // Otherwise the end of one video runs straight into the next one
             // under the viewer's thumb, which the pager has not moved to.
@@ -251,7 +289,8 @@ class ShortsPlayer(
     }
 
     /**
-     * Pull the front of the next few videos down before they are asked for.
+     * Pull the next few videos down before they are asked for, as much of
+     * each as the connection can afford.
      *
      * ExoPlayer buffers ahead into the next item on its own, but only into the
      * *next* one and only once the current one is full. That is enough for a
@@ -259,10 +298,12 @@ class ShortsPlayer(
      * fourth video starts from nothing, which is the moment a feed stops
      * feeling instant.
      *
-     * So the head of each of the next few is written straight into the same
-     * cache the player reads through. Only the head — a megabyte is several
-     * seconds of a 720p short, far past the quarter-second the player needs to
-     * show a frame, and the rest arrives while it plays.
+     * So the next ones are written straight into the same cache the player
+     * reads through, and how much is written depends on the line ([planFor]):
+     * on a fast connection the very next video is fetched whole and the ones
+     * after it get a generous head, so a swipe is a read from disk; on a slow
+     * one only a small head of the next two, so the video on screen keeps the
+     * bandwidth it needs not to stall.
      *
      * Everything here is best-effort. A failure means the video will be
      * fetched the ordinary way, which is what happened before this existed.
@@ -271,33 +312,75 @@ class ShortsPlayer(
         warmJob?.cancel()
         writer?.cancel()
 
+        val plan = planFor(currentBitrate())
+
         warmJob = warming.launch {
             // A breath first. The video on screen has the connection to itself
             // until it has a frame to show; only then do the next ones start
             // competing for it. Cancelled by the next swipe like everything
             // else here, so a fast scroll never pays for this wait.
-            delay(WARM_DELAY_MS)
+            delay(plan.delayMs)
 
-            for (url in urls.take(WARM_AHEAD)) {
+            urls.take(plan.ahead).forEachIndexed { index, url ->
                 ensureActive()
 
-                if (url.isBlank()) continue
+                if (url.isBlank()) return@forEachIndexed
 
-                val spec = DataSpec.Builder().setUri(Uri.parse(url)).setLength(WARM_BYTES).build()
+                val bytes = if (index == 0) plan.firstBytes else plan.restBytes
+                val spec = DataSpec.Builder().setUri(Uri.parse(url)).setLength(bytes).build()
 
                 // Keyed the same way the player keys it, so "already warmed"
                 // means the same thing to both.
-                if (!warmed.add(PathCacheKeys.buildCacheKey(spec))) continue
+                val key = PathCacheKeys.buildCacheKey(spec)
+                if ((warmed[key] ?: 0L) >= bytes) return@forEachIndexed
 
-                runCatching {
-                    val writing = CacheWriter(cacheSource.createDataSource(), spec, null, null)
+                val started = SystemClock.elapsedRealtime()
+                var fetched = 0L
+
+                val done = runCatching {
+                    val writing = CacheWriter(cacheSource.createDataSource(), spec, null) { _, _, newBytes ->
+                        fetched += newBytes
+                    }
                     writer = writing
                     writing.cache()
-                }
+                }.isSuccess
+
+                if (done) warmed[key] = bytes
+
+                record(fetched, SystemClock.elapsedRealtime() - started)
             }
 
             writer = null
         }
+    }
+
+    /**
+     * Fold one transfer into the warmer's own estimate.
+     *
+     * Only transfers large enough to say something: a few kilobytes are
+     * all latency and would read as a terrible line.
+     */
+    private fun record(bytes: Long, elapsedMs: Long) {
+        if (bytes < MIN_SAMPLE_BYTES || elapsedMs <= 0) return
+
+        val sample = bytes * 8 * 1000 / elapsedMs
+        val previous = measuredBps
+        measuredBps = if (previous == 0L) sample else (previous * 6 + sample * 4) / 10
+    }
+
+    /** The best current guess at the line, in bits per second. */
+    private fun currentBitrate(): Long {
+        val meter = bandwidth.bitrateEstimate
+        val own = measuredBps
+        val estimate = if (own > 0) own else meter
+
+        // The phone owner asked for less data: honour it whatever the line.
+        val saver = runCatching {
+            val manager = appContext.getSystemService(ConnectivityManager::class.java)
+            manager?.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+        }.getOrDefault(false)
+
+        return if (saver) minOf(estimate, SLOW_BPS - 1) else estimate
     }
 
     fun release() {
@@ -343,23 +426,36 @@ class ShortsPlayer(
     companion object {
         private const val USER_AGENT = "Animeh/1.0 (Android)"
 
-        /**
-         * How many videos ahead of the current one are pulled down early.
-         *
-         * Three. Far enough that a burst of flicks stays ahead of the thumb,
-         * few enough that opening the feed is not a download of the whole page
-         * on somebody's data plan.
-         */
-        private const val WARM_AHEAD = 3
+        private const val MB = 1024L * 1024
+
+        /** At and above this the next video is fetched whole. */
+        const val FAST_BPS = 20_000_000L
+
+        /** Below this only a small head of the next two is fetched. */
+        const val SLOW_BPS = 6_000_000L
+
+        /** Below this, one small head and nothing more. */
+        const val VERY_SLOW_BPS = 1_500_000L
+
+        /** The smallest transfer that counts as a measurement. */
+        private const val MIN_SAMPLE_BYTES = 256L * 1024
 
         /**
-         * How much of each, in bytes.
+         * The warming plan for a line of this speed.
          *
-         * A megabyte, which at the bitrate a 720p short is re-encoded to is
-         * several seconds of video — many times the quarter-second the player
-         * waits for before showing a frame. The rest arrives while it plays.
+         * "Whole" is capped at [WHOLE_BYTES]: a 720p short of a minute is well
+         * under it, and the cap keeps an odd huge upload from eating the
+         * cache. Pure, so it can be tested without a player.
          */
-        private const val WARM_BYTES = 1024L * 1024
+        fun planFor(bitsPerSecond: Long): WarmPlan = when {
+            bitsPerSecond >= FAST_BPS -> WarmPlan(ahead = 4, firstBytes = WHOLE_BYTES, restBytes = 3 * MB, delayMs = 250)
+            bitsPerSecond >= SLOW_BPS -> WarmPlan(ahead = 3, firstBytes = 4 * MB, restBytes = 3 * MB / 2, delayMs = 500)
+            bitsPerSecond >= VERY_SLOW_BPS -> WarmPlan(ahead = 2, firstBytes = 3 * MB / 2, restBytes = MB / 2, delayMs = WARM_DELAY_MS)
+            else -> WarmPlan(ahead = 1, firstBytes = MB / 2, restBytes = MB / 2, delayMs = 1_200)
+        }
+
+        /** The most of one video warmed ahead, even on the fastest line. */
+        private const val WHOLE_BYTES = 24L * MB
 
         /** How long the video on screen gets the connection to itself. */
         private const val WARM_DELAY_MS = 800L

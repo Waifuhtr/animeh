@@ -138,6 +138,24 @@ final class ShortsRepository {
 	}
 
 	/**
+	 * How many videos an account has published since a moment.
+	 *
+	 * @param int    $user_id Account.
+	 * @param string $since   UTC datetime, `Y-m-d H:i:s`.
+	 */
+	public function count_since( int $user_id, string $since ): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM ' . ShortsSchema::shorts() . ' WHERE user_id = %d AND created_at >= %s', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$user_id,
+				$since
+			)
+		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/**
 	 * One video by id.
 	 *
 	 * @param int $id Short id.

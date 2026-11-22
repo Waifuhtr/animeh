@@ -445,7 +445,7 @@ fun AdminUsersScreen(
                                         Icon(
                                             Icons.Filled.AdminPanelSettings,
                                             null,
-                                            tint = AccentPrimary,
+                                            tint = MaterialTheme.colorScheme.primary,
                                         )
                                     }
 
@@ -455,7 +455,7 @@ fun AdminUsersScreen(
                                         Icon(
                                             Icons.Filled.Stars,
                                             stringResource(R.string.admin_points_send),
-                                            tint = AccentBright,
+                                            tint = MaterialTheme.colorScheme.primary,
                                         )
                                     }
 

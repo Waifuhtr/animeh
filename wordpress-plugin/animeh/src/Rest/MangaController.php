@@ -286,6 +286,14 @@ final class MangaController {
 			return new WP_Error( 'animeh_work_missing', __( 'Manga bulunamadı.', 'animeh' ), array( 'status' => 404 ) );
 		}
 
+		// A draft chapter, or any chapter of a draft work, is for the people
+		// who prepare it. Everyone else gets the same 404 a missing chapter
+		// gives, so the id does not even confirm that a draft exists.
+		$visible = ! empty( $chapter['published'] ) && ! empty( $work['published'] );
+		if ( ! $visible && ! Permissions::current_user_can_moderate() ) {
+			return new WP_Error( 'animeh_chapter_missing', __( 'Bölüm bulunamadı.', 'animeh' ), array( 'status' => 404 ) );
+		}
+
 		$settings = StorageSettings::load();
 		$client   = '' !== $settings->bucket && '' !== $settings->key_id ? new B2Client( $settings ) : null;
 		$remote   = self::remote_endpoint();

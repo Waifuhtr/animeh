@@ -97,7 +97,7 @@ fun FrameShopScreen(
                         Icon(
                             Icons.Filled.Stars,
                             null,
-                            tint = AccentBright,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(5.dp))
@@ -321,7 +321,7 @@ private fun FrameCard(
                 Icon(
                     Icons.Filled.CheckCircle,
                     null,
-                    tint = AccentBright,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.align(Alignment.TopEnd).size(18.dp),
                 )
             }
@@ -343,7 +343,7 @@ private fun FrameCard(
             frame.owned -> Text(
                 if (frame.equipped) "Takılı" else "Sende",
                 style = MaterialTheme.typography.labelSmall,
-                color = AccentBright,
+                color = MaterialTheme.colorScheme.primary,
             )
 
             else -> Row(verticalAlignment = Alignment.CenterVertically) {

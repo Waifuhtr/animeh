@@ -2,6 +2,6 @@
 <resources>
     <!-- Only what the XML theme needs before Compose starts; the real palette
          lives in ui/theme/Color.kt. -->
-    <color name="surface_base">#0B0A10</color>
-    <color name="accent">#8B5CF6</color>
+    <color name="surface_base">#0F0E0D</color>
+    <color name="accent">#E85D33</color>
 </resources>

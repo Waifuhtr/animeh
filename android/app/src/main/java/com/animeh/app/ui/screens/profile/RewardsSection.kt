@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.animeh.app.data.remote.dto.WalletDto
+import com.animeh.app.ui.theme.TextPrimary
 import com.animeh.app.ui.theme.AccentBright
 import com.animeh.app.ui.theme.ProfileTheme
 import com.animeh.app.ui.theme.ProfileThemes
@@ -56,9 +57,8 @@ fun PointsCard(
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(theme.wash)
-            .border(1.dp, theme.accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+            .clip(MaterialTheme.shapes.medium)
+            .background(SurfaceCard)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -109,8 +109,8 @@ fun PointsCard(
             modifier = Modifier.fillMaxWidth().height(44.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = theme.accent.copy(alpha = 0.9f),
-                contentColor = Color.White,
+                containerColor = theme.accent,
+                contentColor = theme.onAccent,
             ),
         ) {
             Text("Çerçeve Mağazası", fontWeight = FontWeight.SemiBold)
@@ -177,7 +177,7 @@ private fun RankChip(label: String, rank: Int, theme: ProfileTheme, modifier: Mo
             if (rank > 0) "#$rank" else "—",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = if (rank in 1..3) theme.accent else AccentBright,
+            color = if (rank in 1..3) theme.accent else MaterialTheme.colorScheme.primary,
         )
         Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
     }
@@ -256,7 +256,7 @@ private fun Swatch(
             .size(44.dp)
             .border(
                 width = 2.dp,
-                color = if (selected) Color.White else Color.Transparent,
+                color = if (selected) TextPrimary else Color.Transparent,
                 shape = CircleShape,
             )
             .padding(5.dp)
@@ -266,7 +266,7 @@ private fun Swatch(
         contentAlignment = Alignment.Center,
     ) {
         if (selected) {
-            Icon(Icons.Filled.Check, option.label, tint = Color.White, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Check, option.label, tint = option.onAccent, modifier = Modifier.size(18.dp))
         }
     }
 }

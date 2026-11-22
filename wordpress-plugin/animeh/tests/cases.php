@@ -1870,7 +1870,7 @@ describe( 'ProfileTheme', function (): void {
 		foreach ( \Animeh\Support\ProfileTheme::THEMES as $theme ) {
 			ok( \Animeh\Support\ProfileTheme::valid( $theme ), $theme );
 		}
-		same( 12, count( \Animeh\Support\ProfileTheme::THEMES ) );
+		same( 13, count( \Animeh\Support\ProfileTheme::THEMES ) );
 	} );
 
 	it( 'varsayılan paletin içinde', function (): void {

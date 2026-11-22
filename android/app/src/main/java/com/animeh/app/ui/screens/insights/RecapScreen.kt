@@ -127,20 +127,20 @@ private fun RecapCard(recap: RecapDto) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.55f), SurfaceCard, SurfaceBase)))
+            .background(SurfaceCard)
             .padding(20.dp),
     ) {
         Text(
             "Animeh",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = TextPrimary,
         )
         Text(
             if (recap.period == "year") "${recap.start.take(4)} özetin" else "${monthName(recap.start)} özetin",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = TextPrimary,
         )
 
         Spacer(Modifier.height(18.dp))
@@ -176,7 +176,7 @@ private fun RecapCard(recap: RecapDto) {
                             )
                             Text(
                                 "${index + 1}",
-                                color = Color.White,
+                                color = TextPrimary,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 22.sp,
                                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
@@ -202,7 +202,7 @@ private fun RecapCard(recap: RecapDto) {
             Text(
                 recap.topGenres.joinToString("  ·  ") { it.name },
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
+                color = TextPrimary,
             )
         }
 

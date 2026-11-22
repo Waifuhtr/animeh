@@ -193,10 +193,7 @@ fun ProfileScreen(
         }
 
         stats?.let { current ->
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            StatGroup(title = "Anime", kind = com.animeh.app.domain.KIND_ANIME) {
                 StatCard(
                     value = current.episodesCompleted.toString(),
                     label = stringResource(R.string.profile_episodes_watched),
@@ -220,10 +217,7 @@ fun ProfileScreen(
             if (current.manga.any) {
                 Spacer(Modifier.height(12.dp))
 
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                StatGroup(title = "Manga", kind = com.animeh.app.domain.KIND_MANGA) {
                     StatCard(
                         value = current.manga.chaptersCompleted.toString(),
                         label = stringResource(R.string.profile_chapters_read),
@@ -245,10 +239,7 @@ fun ProfileScreen(
             if (current.novel.any) {
                 Spacer(Modifier.height(12.dp))
 
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                StatGroup(title = "Roman", kind = com.animeh.app.domain.KIND_NOVEL) {
                     StatCard(
                         value = current.novel.chaptersCompleted.toString(),
                         label = stringResource(R.string.profile_novel_chapters_read),
@@ -326,25 +317,43 @@ fun ProfileScreen(
     }
 }
 
+/**
+ * One shelf's numbers: the shelf's name in its colour, then three figures
+ * side by side on a single ground.
+ *
+ * It used to be nine separate tiles of the same size — the dashboard
+ * template — which made the three shelves indistinguishable and the page a
+ * wall of boxes.
+ */
 @Composable
-private fun StatCard(value: String, label: String, modifier: Modifier = Modifier) {
+private fun StatGroup(title: String, kind: String, content: @Composable RowScope.() -> Unit) {
     Surface(
-        modifier = modifier,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         shape = MaterialTheme.shapes.medium,
         color = SurfaceCard,
     ) {
-        Column(
-            Modifier.padding(vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(value, style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(2.dp))
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
+                title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = com.animeh.app.ui.theme.kindAccent(kind),
             )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), content = content)
         }
+    }
+}
+
+@Composable
+private fun RowScope.StatCard(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary,
+        )
     }
 }

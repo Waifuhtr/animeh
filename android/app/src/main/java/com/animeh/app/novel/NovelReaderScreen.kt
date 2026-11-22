@@ -160,7 +160,7 @@ internal fun NovelReaderContent(
     Box(Modifier.fillMaxSize().background(settings.theme.background)) {
         when (state) {
             is UiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                CircularProgressIndicator(color = AccentPrimary)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
 
             is UiState.Error -> ErrorState(state.error, onRetry = onRetry)
@@ -285,7 +285,7 @@ private fun ChapterHeader(state: NovelReaderState, settings: NovelReaderSettings
             // unspecified, and multiplying an unspecified unit throws — that
             // was the crash on opening any novel chapter.
             letterSpacing = 3.sp,
-            color = AccentBright,
+            color = MaterialTheme.colorScheme.primary,
         )
 
         if (chapter.title.isNotBlank()) {
@@ -311,7 +311,7 @@ private fun ChapterHeader(state: NovelReaderState, settings: NovelReaderSettings
         }
 
         Spacer(Modifier.height(16.dp))
-        Box(Modifier.width(48.dp).height(2.dp).background(AccentPrimary.copy(alpha = 0.6f)))
+        Box(Modifier.width(48.dp).height(2.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)))
     }
 }
 
@@ -335,7 +335,7 @@ private fun ChapterEnd(state: NovelReaderState, settings: NovelReaderSettings, o
             Button(
                 onClick = onNext,
                 shape = RoundedCornerShape(24.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AccentPrimary),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) {
                 Text("Sonraki: ${next.label}", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -391,7 +391,7 @@ private fun TopBar(
             Icon(
                 if (favourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                 "Favori",
-                tint = if (favourite) AccentBright else settings.theme.text,
+                tint = if (favourite) MaterialTheme.colorScheme.primary else settings.theme.text,
             )
         }
     }
@@ -417,7 +417,7 @@ private fun BottomBar(
         LinearProgressIndicator(
             progress = { fraction },
             modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
-            color = AccentPrimary,
+            color = MaterialTheme.colorScheme.primary,
             trackColor = settings.theme.muted.copy(alpha = 0.25f),
         )
 
@@ -525,7 +525,7 @@ internal fun SettingsSheet(settings: NovelReaderSettings, onChange: ((NovelReade
                             .background(theme.background)
                             .border(
                                 width = if (theme == settings.theme) 3.dp else 1.dp,
-                                color = if (theme == settings.theme) AccentPrimary else Color.Gray.copy(alpha = 0.5f),
+                                color = if (theme == settings.theme) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.5f),
                                 shape = CircleShape,
                             )
                             .clickable { onChange { it.copy(theme = theme) } },

@@ -55,6 +55,12 @@ tanımlayabilirsin.
 
 == Changelog ==
 
+= 0.6.7 =
+* Güvenlik: `/chapters/{id}/pages` taslak bölümleri ve taslak eserlerin bölümlerini artık yalnızca moderatörlere açıyor; diğerleri 404 alıyor.
+* Güvenlik: AnimehTok yüklemesinde içerik türü sunucuda uzantıdan belirleniyor (istemcinin gönderdiği yok sayılıyor); yükleme bitince kovadaki gerçek boyut okunuyor, 300 MB'ı aşan dosya siliniyor; hesap başına günde 20 video / 40 yükleme oturumu sınırı (yöneticiler hariç).
+* Güvenlik: `/wp-json/wp/v2/users`, `?author=N` taraması, kullanıcı site haritası ve oEmbed yazar adı dışarıya kapatıldı (yönetici kullanıcı adı artık görünmüyor).
+* Profil renkleri: yeni varsayılan `shu` (zincifre); `amethyst` ve diğerleri geçerli kalıyor.
+
 = 0.6.6 =
 * Uygulama güncellemesi: Entegrasyonlar → Uygulama güncellemesi (en yeni sürüm, indirme bağlantısı, yenilikler, nasıl güncellenir). Daha eski uygulamalarda kapatılamayan güncelleme ekranı çıkar; `/config` içinde `update`.
 * `/config`: boş `firebase`, `ads` ve `update` bölümleri artık `[]` değil `{}` olarak gidiyor (reklam kapalıyken uygulama ayarları okuyamıyordu).

@@ -3,6 +3,7 @@ package com.animeh.app.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 
 /**
  * The colour a profile is dressed in.
@@ -29,18 +30,27 @@ data class ProfileTheme(
     /** Where the banner gradient ends. */
     val deep: Color,
 ) {
-    /** The banner behind a profile header. */
+    /**
+     * The banner behind a profile header.
+     *
+     * One hue, deep, fading into the page — a ground for the avatar rather
+     * than a light show. The old one swept the bright accent diagonally into
+     * a second colour, which is the gradient every generated profile has.
+     */
     val banner: Brush
-        get() = Brush.linearGradient(
+        get() = Brush.verticalGradient(
             listOf(
-                accent.copy(alpha = 0.55f),
-                deep.copy(alpha = 0.30f),
+                deep,
+                deep.copy(alpha = 0.55f).compositeOver(SurfaceBase),
                 SurfaceBase,
             )
         )
 
     /** A soft wash for a card that belongs to this profile. */
-    val wash: Color get() = accent.copy(alpha = 0.14f)
+    val wash: Color get() = accent.copy(alpha = 0.12f)
+
+    /** What is written on a fill of [accent]: ink, for every colour here. */
+    val onAccent: Color get() = InkOnAccent
 }
 
 /**
@@ -50,22 +60,36 @@ data class ProfileTheme(
  * that is half empty.
  */
 val ProfileThemes: List<ProfileTheme> = listOf(
-    ProfileTheme("amethyst", "Ametist", Color(0xFF8B5CF6), Color(0xFF4C1D95)),
-    ProfileTheme("sakura", "Sakura", Color(0xFFF472B6), Color(0xFF9D174D)),
-    ProfileTheme("ocean", "Okyanus", Color(0xFF38BDF8), Color(0xFF0C4A6E)),
-    ProfileTheme("jade", "Yeşim", Color(0xFF34D399), Color(0xFF065F46)),
-    ProfileTheme("ember", "Kor", Color(0xFFFB7185), Color(0xFF7F1D1D)),
-    ProfileTheme("gold", "Altın", Color(0xFFFBBF24), Color(0xFF78350F)),
-    ProfileTheme("rose", "Gül", Color(0xFFFDA4AF), Color(0xFF881337)),
-    ProfileTheme("midnight", "Gece Yarısı", Color(0xFF60A5FA), Color(0xFF1E3A8A)),
-    ProfileTheme("lagoon", "Lagün", Color(0xFF2DD4BF), Color(0xFF134E4A)),
-    ProfileTheme("sunset", "Gün Batımı", Color(0xFFFB923C), Color(0xFF7C2D12)),
-    ProfileTheme("mint", "Nane", Color(0xFFA3E635), Color(0xFF3F6212)),
-    ProfileTheme("violet", "Menekşe", Color(0xFFC084FC), Color(0xFF581C87)),
+    // Traditional pigment colours, tuned together: similar lightness and
+    // strength so no choice shouts over the rest, every one readable as text
+    // on a card and with ink written on it.
+    ProfileTheme("shu", "Zincifre", AccentPrimary, AccentDeep),
+    ProfileTheme("sakura", "Sakura", Color(0xFFE596AC), Color(0xFF5E3F48)),
+    ProfileTheme("ember", "Kor", Color(0xFFDE5A66), Color(0xFF5C262C)),
+    ProfileTheme("sunset", "Hurma", Color(0xFFEB8A47), Color(0xFF603A22)),
+    ProfileTheme("gold", "Altın", Color(0xFFD8A63E), Color(0xFF574520)),
+    ProfileTheme("mint", "Matcha", Color(0xFF9CC46A), Color(0xFF42502F)),
+    ProfileTheme("jade", "Yeşim", Color(0xFF6DB58E), Color(0xFF304A3B)),
+    ProfileTheme("lagoon", "Lagün", Color(0xFF4FB3AE), Color(0xFF254A47)),
+    ProfileTheme("ocean", "Çivit", Color(0xFF6F9FD8), Color(0xFF304357)),
+    ProfileTheme("midnight", "Lacivert", Color(0xFF8E9AE6), Color(0xFF3C405C)),
+    ProfileTheme("amethyst", "Mor salkım", Color(0xFFA88BE8), Color(0xFF463B5D)),
+    ProfileTheme("rose", "Gül kurusu", Color(0xFFC9849C), Color(0xFF533941)),
+)
+
+/**
+ * Colours that are still drawn but no longer offered.
+ *
+ * "violet" sat next to "amethyst" as nearly the same purple; profiles that
+ * chose it keep a colour of their own rather than falling back to the
+ * default, and nobody new picks it.
+ */
+private val RetiredThemes: List<ProfileTheme> = listOf(
+    ProfileTheme("violet", "Menekşe", Color(0xFFBE8FDB), Color(0xFF503D59)),
 )
 
 /** The palette as a map, built once rather than searched on every recomposition. */
-private val byslug: Map<String, ProfileTheme> = ProfileThemes.associateBy { it.slug }
+private val byslug: Map<String, ProfileTheme> = (ProfileThemes + RetiredThemes).associateBy { it.slug }
 
 /**
  * The theme for a stored slug, or the default for anything unrecognised.
@@ -78,10 +102,10 @@ fun profileTheme(slug: String?): ProfileTheme =
 
 /** The colours a rarity paints a shop card's edge. */
 fun rarityColor(rarity: String): Color = when (rarity) {
-    "legendary" -> Color(0xFFFBBF24)
-    "epic" -> Color(0xFFC084FC)
-    "rare" -> Color(0xFF38BDF8)
-    else -> Color(0xFF8A8499)
+    "legendary" -> Color(0xFFD8A63E)
+    "epic" -> Color(0xFFA88BE8)
+    "rare" -> Color(0xFF6F9FD8)
+    else -> TextMuted
 }
 
 /** What a rarity is called on screen. */

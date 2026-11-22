@@ -338,7 +338,7 @@ private fun ReaderTopBar(
             Icon(
                 if (favourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                 "Favori",
-                tint = if (favourite) AccentBright else Color.White,
+                tint = if (favourite) MaterialTheme.colorScheme.primary else Color.White,
             )
         }
     }

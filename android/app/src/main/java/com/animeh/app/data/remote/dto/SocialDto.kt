@@ -96,7 +96,7 @@ data class PublicProfileDto(
     val friendship: String = "",
     /** The frame this person is wearing, so their profile looks like theirs. */
     val frame: FrameDto? = null,
-    val theme: String = "amethyst",
+    val theme: String = "shu",
     val points: Int = 0,
     /** Where they stand on each board; zero means "not on it". */
     val ranks: RanksDto = RanksDto(),

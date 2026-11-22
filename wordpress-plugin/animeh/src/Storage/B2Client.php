@@ -164,6 +164,25 @@ final class B2Client {
 	}
 
 	/**
+	 * The stored size of an object, read with a HEAD so nothing is downloaded.
+	 *
+	 * The upload size a phone declares is only a promise; part URLs are signed
+	 * without a length, so the bucket is the one place that knows how many
+	 * bytes really arrived.
+	 *
+	 * @param string $key Object key.
+	 * @return int|WP_Error
+	 */
+	public function object_size( string $key ) {
+		$response = $this->request( 'HEAD', '/' . $this->settings->bucket . '/' . ltrim( $key, '/' ) );
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		return (int) ( $response['headers']['content-length'] ?? -1 );
+	}
+
+	/**
 	 * Fetch a small object.
 	 *
 	 * @param string $key Object key.

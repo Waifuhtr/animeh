@@ -269,7 +269,7 @@ private fun PageHeader(
                 Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(SurfaceOverlay),
                 Alignment.Center,
             ) {
-                Icon(icon, null, tint = AccentPrimary, modifier = Modifier.size(30.dp))
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
             }
         }
 
@@ -319,14 +319,14 @@ private fun CreatorHeader(state: ShortGridState, onFollow: () -> Unit, onEdit: (
             Spacer(Modifier.height(6.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Link, null, tint = AccentPrimary, modifier = Modifier.size(16.dp))
+                Icon(Icons.Filled.Link, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
                     // Without the scheme, which nobody reads and which is the
                     // half most likely to push a real address off the line.
                     link.substringAfter("://"),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = AccentPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     // The server keeps only http and https, so this can never
                     // open something that is not a page.
@@ -409,7 +409,7 @@ private fun ShortTile(short: ShortDto, onClick: () -> Unit) {
                 Icon(
                     Icons.Filled.Movie,
                     contentDescription = null,
-                    tint = AccentPrimary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(28.dp),
                 )
 
@@ -622,7 +622,7 @@ private fun ListRow(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else if (icon != null) {
-                Icon(icon, null, tint = AccentPrimary, modifier = Modifier.size(20.dp))
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             }
         }
 
@@ -1009,7 +1009,7 @@ private fun NotificationRow(note: ShortNotificationDto, onClick: () -> Unit) {
         }
 
         if (note.unread) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(AccentPrimary))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
         }
     }
 }
@@ -1111,7 +1111,7 @@ fun ShortsProfileCard(
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.MovieFilter, null, tint = AccentPrimary, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.MovieFilter, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     stringResource(R.string.tok_stats_title),
@@ -1175,7 +1175,7 @@ fun ShortsModeSheet(onDismiss: () -> Unit, onEnter: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.MovieFilter, null, tint = AccentPrimary, modifier = Modifier.size(26.dp))
+                Icon(Icons.Filled.MovieFilter, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
                     stringResource(R.string.tok_title),

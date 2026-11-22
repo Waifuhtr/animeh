@@ -286,7 +286,7 @@ fun EpisodeRowCard(
                 Text(
                     text = "${episode.number}",
                     style = MaterialTheme.typography.titleMedium,
-                    color = AccentBright,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.width(10.dp))

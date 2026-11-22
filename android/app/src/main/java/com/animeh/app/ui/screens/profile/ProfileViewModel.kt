@@ -46,7 +46,7 @@ class ProfileViewModel @Inject constructor(
     val wallet: StateFlow<WalletDto> = _wallet.asStateFlow()
 
     /** Applied the moment it is tapped; the server call only confirms it. */
-    private val _theme = MutableStateFlow("amethyst")
+    private val _theme = MutableStateFlow("shu")
     val theme: StateFlow<String> = _theme.asStateFlow()
 
     private val _frame = MutableStateFlow<FrameDto?>(null)

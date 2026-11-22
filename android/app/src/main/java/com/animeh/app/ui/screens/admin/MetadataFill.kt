@@ -240,7 +240,7 @@ private fun HitRow(hit: SourceHit, chosen: Boolean, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .background(if (chosen) AccentPrimary.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent)
+            .background(if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -261,7 +261,7 @@ private fun HitRow(hit: SourceHit, chosen: Boolean, onClick: () -> Unit) {
                     if (hit.adult) "18+" else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall,
-                color = AccentBright,
+                color = MaterialTheme.colorScheme.primary,
             )
             if (hit.synopsis.isNotBlank()) {
                 Text(hit.synopsis, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)

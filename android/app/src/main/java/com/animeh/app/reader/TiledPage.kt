@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import coil.imageLoader
 import com.animeh.app.core.ClientLog
+import com.animeh.app.data.remote.ResilientDns
 import com.animeh.app.ui.theme.SurfaceCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -166,7 +167,7 @@ internal class Source private constructor(
     }
 
     companion object {
-        private val client by lazy { OkHttpClient() }
+        private val client by lazy { OkHttpClient.Builder().dns(ResilientDns.shared).build() }
 
         /** Open the page from Coil's disk cache, or download it again. */
         fun open(context: Context, url: String, targetWidth: Int = 0): Source {

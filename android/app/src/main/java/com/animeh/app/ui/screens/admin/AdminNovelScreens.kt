@@ -186,7 +186,7 @@ fun AdminNovelChaptersScreen(
                         Text(
                             chapter.number,
                             style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
-                            color = AccentBright,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.width(48.dp),
                         )
                         Column(Modifier.weight(1f)) {
@@ -535,7 +535,7 @@ fun AdminNovelImportScreen(
                         }
                         if (state.fileName.isNotBlank()) {
                             Spacer(Modifier.height(8.dp))
-                            Text("${state.source?.label}: ${state.fileName}", style = MaterialTheme.typography.labelMedium, color = AccentBright)
+                            Text("${state.source?.label}: ${state.fileName}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -687,7 +687,7 @@ private fun ImportSummary(state: NovelImportState, viewModel: AdminNovelImportVi
         Column(Modifier.padding(16.dp)) {
             if (state.bookTitle.isNotBlank()) {
                 Text(state.bookTitle, style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif), fontWeight = FontWeight.SemiBold)
-                if (state.bookAuthor.isNotBlank()) Text(state.bookAuthor, style = MaterialTheme.typography.labelLarge, color = AccentBright)
+                if (state.bookAuthor.isNotBlank()) Text(state.bookAuthor, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(8.dp))
             }
             Text(

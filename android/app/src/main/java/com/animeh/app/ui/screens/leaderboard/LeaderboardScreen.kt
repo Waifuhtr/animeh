@@ -98,7 +98,7 @@ fun LeaderboardScreen(
                         text = {
                             Text(
                                 option.label,
-                                color = if (option == metric) AccentBright else TextMuted,
+                                color = if (option == metric) MaterialTheme.colorScheme.primary else TextMuted,
                                 fontWeight = if (option == metric) FontWeight.SemiBold else FontWeight.Normal,
                             )
                         },
@@ -206,32 +206,6 @@ private fun PodiumPlace(
 ) {
     val medal = medalColor(place)
 
-    // One transition per place. The two values it drives are read in the draw
-    // phase below, never at composition — reading them here with `by` would
-    // turn every frame of this animation into a recomposition of the card and
-    // everything in it.
-    val transition = rememberInfiniteTransition(label = "podium$place")
-    val spin = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            // Slower for the lower places, so three rings turning at once
-            // read as three things rather than one flicker.
-            animation = tween(4000 + place * 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "spin",
-    )
-    val pulse = transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800 + place * 300, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulse",
-    )
-
     Column(
         modifier
             .clickable { onProfile(entry.userId) }
@@ -242,42 +216,15 @@ private fun PodiumPlace(
             Box(
                 Modifier
                     .size(size + 26.dp)
+                    // A plain ring in the medal's metal. It used to breathe a
+                    // halo and spin a conic sweep, three at once at the top
+                    // of the screen; the frame inside already moves.
                     .drawBehind {
-                        val glow = pulse.value
-                        val angle = spin.value
-
-                        // A soft halo whose strength breathes.
                         drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    medal.copy(alpha = 0.30f * glow),
-                                    Color.Transparent,
-                                ),
-                                center = center,
-                                radius = this.size.minDimension / 2f,
-                            ),
-                            radius = this.size.minDimension / 2f,
+                            color = medal,
+                            radius = this.size.minDimension / 2f - 6f,
+                            style = Stroke(width = if (place == 1) 2.5.dp.toPx() else 1.5.dp.toPx()),
                         )
-
-                        // And a conic sweep turning inside it. Rotated in the
-                        // draw scope rather than by a graphics layer: it is
-                        // one arc, and a layer would allocate a whole texture
-                        // for it.
-                        rotate(angle) {
-                            drawCircle(
-                                brush = Brush.sweepGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        medal.copy(alpha = 0.15f),
-                                        medal,
-                                        medal.copy(alpha = 0.15f),
-                                        Color.Transparent,
-                                    )
-                                ),
-                                radius = this.size.minDimension / 2f - 6f,
-                                style = Stroke(width = if (place == 1) 7f else 5f),
-                            )
-                        }
                     },
             )
 
@@ -304,7 +251,7 @@ private fun PodiumPlace(
                 "$place",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Black,
-                color = Color(0xFF1B1926),
+                color = SurfaceCard,
             )
         }
 
@@ -341,11 +288,11 @@ private fun BoardRow(
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(
-                if (entry.isMe) AccentPrimary.copy(alpha = 0.14f) else SurfaceCard.copy(alpha = 0.45f)
+                if (entry.isMe) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else SurfaceCard.copy(alpha = 0.45f)
             )
             .then(
                 if (entry.isMe) {
-                    Modifier.border(1.dp, AccentPrimary.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
                 } else {
                     Modifier
                 }
@@ -358,7 +305,7 @@ private fun BoardRow(
             "${entry.rank}",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = if (entry.isMe) AccentBright else TextMuted,
+            color = if (entry.isMe) MaterialTheme.colorScheme.primary else TextMuted,
             textAlign = TextAlign.Center,
             modifier = Modifier.width(34.dp),
         )
@@ -407,11 +354,11 @@ private fun MyStanding(rank: Int, value: Long, total: Int, metric: BoardMetric) 
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(AccentPrimary.copy(alpha = 0.12f))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.EmojiEvents, null, tint = AccentBright, modifier = Modifier.size(20.dp))
+        Icon(Icons.Filled.EmojiEvents, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
 
         Column(Modifier.weight(1f)) {
@@ -433,16 +380,16 @@ private fun MyStanding(rank: Int, value: Long, total: Int, metric: BoardMetric) 
             formatValue(value, metric),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = AccentBright,
+            color = MaterialTheme.colorScheme.primary,
         )
     }
 }
 
 /** Gold, silver, bronze. */
 private fun medalColor(place: Int): Color = when (place) {
-    1 -> Color(0xFFFBBF24)
-    2 -> Color(0xFFCBD5E1)
-    else -> Color(0xFFD97757)
+    1 -> Color(0xFFD8A63E)
+    2 -> Color(0xFFB9B0A5)
+    else -> Color(0xFFB8774E)
 }
 
 /**

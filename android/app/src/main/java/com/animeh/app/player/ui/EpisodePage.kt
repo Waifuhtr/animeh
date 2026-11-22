@@ -215,7 +215,7 @@ private fun EpisodeHeader(work: Work?, episode: Episode?) {
                         Text(
                             episode.title,
                             style = MaterialTheme.typography.titleSmall,
-                            color = AccentBright,
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -293,21 +293,21 @@ private fun ActionButton(
         shape = RoundedCornerShape(14.dp),
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            if (accent) AccentPrimary.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.12f),
+            if (accent) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.12f),
         ),
         contentPadding = PaddingValues(horizontal = 8.dp),
     ) {
         Icon(
             icon,
             null,
-            tint = if (accent) AccentBright else Color.White,
+            tint = if (accent) MaterialTheme.colorScheme.primary else Color.White,
             modifier = Modifier.size(17.dp),
         )
         Spacer(Modifier.width(6.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (accent) AccentBright else Color.White,
+            color = if (accent) MaterialTheme.colorScheme.primary else Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -320,14 +320,14 @@ private fun TabLabel(icon: ImageVector, label: String, selected: Boolean) {
         Icon(
             icon,
             null,
-            tint = if (selected) AccentPrimary else TextMuted,
+            tint = if (selected) MaterialTheme.colorScheme.primary else TextMuted,
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(6.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) AccentBright else TextMuted,
+            color = if (selected) MaterialTheme.colorScheme.primary else TextMuted,
         )
     }
 }
@@ -346,10 +346,10 @@ private fun EpisodeRow(episode: Episode, playing: Boolean, onClick: () -> Unit) 
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (playing) AccentPrimary.copy(alpha = 0.12f) else SurfaceCard.copy(alpha = 0.5f))
+            .background(if (playing) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else SurfaceCard.copy(alpha = 0.5f))
             .then(
                 if (playing) {
-                    Modifier.border(1.dp, AccentPrimary.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                 } else {
                     Modifier
                 }
@@ -362,7 +362,7 @@ private fun EpisodeRow(episode: Episode, playing: Boolean, onClick: () -> Unit) 
             "${episode.number}",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = if (playing) AccentBright else TextMuted,
+            color = if (playing) MaterialTheme.colorScheme.primary else TextMuted,
             modifier = Modifier.width(26.dp),
         )
 
@@ -425,13 +425,13 @@ private fun EpisodeRow(episode: Episode, playing: Boolean, onClick: () -> Unit) 
                 Modifier
                     .size(38.dp)
                     .clip(RoundedCornerShape(19.dp))
-                    .background(AccentPrimary),
+                    .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Filled.PlayArrow,
                     stringResource(R.string.player_play),
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(22.dp),
                 )
             }

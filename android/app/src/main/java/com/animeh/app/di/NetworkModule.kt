@@ -9,6 +9,7 @@ import com.animeh.app.data.remote.AdminApi
 import com.animeh.app.data.remote.AuthInterceptor
 import com.animeh.app.data.local.LocalAccountData
 import com.animeh.app.data.remote.PublicApi
+import com.animeh.app.data.remote.ResilientDns
 import com.animeh.app.data.remote.SlowOperationInterceptor
 import com.animeh.app.data.remote.TokenAuthenticator
 import com.animeh.app.data.remote.UserApi
@@ -68,15 +69,23 @@ object NetworkModule {
         // in Coil, and video is never cached here.
         Cache(context.cacheDir.resolve("http"), 20L * 1024 * 1024)
 
+    /** The resolver every client shares; see [ResilientDns]. */
+    @Provides
+    @Singleton
+    fun dns(): ResilientDns = ResilientDns.shared
+
     @Provides
     @Singleton
     @Named("base_client")
-    fun baseClient(@Named("http_cache") cache: Cache): OkHttpClient =
+    fun baseClient(@Named("http_cache") cache: Cache, dns: ResilientDns): OkHttpClient =
         OkHttpClient.Builder()
             .cache(cache)
-            // Generous read timeout: this app is built for slow connections,
-            // and a 10-second default turns a working link into an error.
-            .connectTimeout(15, TimeUnit.SECONDS)
+            .dns(dns)
+            // Per address tried, not per request: with IPv4 listed first a
+            // dead route costs this once before the next address is tried,
+            // so it is shorter than it was. The read timeout stays generous:
+            // a slow answer is still an answer.
+            .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)

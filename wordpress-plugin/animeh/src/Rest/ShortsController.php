@@ -51,6 +51,36 @@ final class ShortsController {
 	private const MAX_VIDEO_BYTES = 300 * 1024 * 1024;
 
 	/**
+	 * Videos one account may publish in a rolling day.
+	 *
+	 * Generous for a person, and a ceiling for a script: without it one
+	 * account could fill the bucket at the bucket owner's expense.
+	 */
+	private const MAX_UPLOADS_PER_DAY = 20;
+
+	/**
+	 * Upload sessions one account may open in a day, finished or not.
+	 *
+	 * Higher than the publish limit because a dropped connection opens a
+	 * second session for the same video.
+	 */
+	private const MAX_UPLOAD_STARTS_PER_DAY = 40;
+
+	/**
+	 * The container types accepted, by file extension.
+	 *
+	 * The type stored with the object is decided here, never taken from the
+	 * request: a client-chosen type is how an "mp4" is served to a browser
+	 * as text/html.
+	 */
+	private const VIDEO_TYPES = array(
+		'mp4'  => 'video/mp4',
+		'm4v'  => 'video/mp4',
+		'mov'  => 'video/quicktime',
+		'webm' => 'video/webm',
+	);
+
+	/**
 	 * Largest cover image accepted, in bytes.
 	 */
 	private const MAX_COVER_BYTES = 2 * 1024 * 1024;
@@ -641,15 +671,29 @@ final class ShortsController {
 			);
 		}
 
+		$extension = strtolower( (string) pathinfo( (string) $request->get_param( 'filename' ), PATHINFO_EXTENSION ) );
+		// An extension the list does not know is stored as an mp4, which is
+		// what StorageKey has always done; what matters is that the type
+		// written to the bucket comes from this list and not from the phone.
+		if ( ! isset( self::VIDEO_TYPES[ $extension ] ) ) {
+			$extension = 'mp4';
+		}
+		$content_type = self::VIDEO_TYPES[ $extension ];
+
 		$user_id = get_current_user_id();
 		$repo    = new ShortsRepository();
+
+		$limited = $this->upload_quota( $user_id, $repo );
+		if ( is_wp_error( $limited ) ) {
+			return $limited;
+		}
 
 		$slug = $repo->unique_slug( (string) $request->get_param( 'description' ), $user_id );
 		$key  = StorageKey::tok_video(
 			$user_id,
 			$this->creator_name( $user_id ),
 			$slug,
-			(string) pathinfo( (string) $request->get_param( 'filename' ), PATHINFO_EXTENSION )
+			$extension
 		);
 
 		// Small parts on purpose. The default is sized for a two-gigabyte
@@ -660,13 +704,15 @@ final class ShortsController {
 		$result = ( new B2Client( $settings ) )->create_multipart_upload(
 			$key,
 			$size,
-			(string) $request->get_param( 'content_type' ),
+			$content_type,
 			B2Client::MIN_PART_BYTES
 		);
 
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
+
+		$this->count_upload_start( $user_id );
 
 		$result['slug'] = $slug;
 
@@ -718,6 +764,15 @@ final class ShortsController {
 			return new WP_Error( 'animeh_no_parts', __( 'Yükleme parçaları eksik.', 'animeh' ), array( 'status' => 400 ) );
 		}
 
+		$repo = new ShortsRepository();
+
+		// Checked again at the end: sessions opened before the limit was hit
+		// could otherwise all be finished afterwards.
+		$limited = $this->publish_quota( $user_id, $repo );
+		if ( is_wp_error( $limited ) ) {
+			return $limited;
+		}
+
 		$client   = new B2Client( $settings );
 		$finished = $client->complete_multipart_upload( $key, (string) $request->get_param( 'upload_id' ), $parts );
 
@@ -725,7 +780,28 @@ final class ShortsController {
 			return $finished;
 		}
 
-		$repo        = new ShortsRepository();
+		// The part URLs carry no length, so the size announced when signing
+		// proves nothing. The bucket's own figure decides.
+		$stored = $client->object_size( $key );
+		if ( is_wp_error( $stored ) ) {
+			$client->delete_object( $key );
+
+			return $stored;
+		}
+		if ( $stored <= 0 || $stored > self::MAX_VIDEO_BYTES ) {
+			$client->delete_object( $key );
+
+			return new WP_Error(
+				'animeh_video_too_large',
+				sprintf(
+					/* translators: %d: megabytes */
+					__( 'Video en fazla %d MB olabilir.', 'animeh' ),
+					(int) ( self::MAX_VIDEO_BYTES / 1024 / 1024 )
+				),
+				array( 'status' => 413 )
+			);
+		}
+
 		$description = $this->clamp( (string) $request->get_param( 'description' ), self::MAX_DESCRIPTION );
 
 		// A slug that got taken between signing and finishing — two uploads in
@@ -764,8 +840,8 @@ final class ShortsController {
 				'duration_ms' => $duration,
 				'width'       => (int) $request->get_param( 'width' ),
 				'height'      => (int) $request->get_param( 'height' ),
-				'size_bytes'  => (int) $request->get_param( 'size' ),
-				'mime'        => 'video/mp4',
+				'size_bytes'  => $stored,
+				'mime'        => self::VIDEO_TYPES[ strtolower( (string) pathinfo( $key, PATHINFO_EXTENSION ) ) ] ?? 'video/mp4',
 				'published'   => true,
 				'adult'       => (bool) $request->get_param( 'adult' ),
 				'fit_mode'    => (string) $request->get_param( 'fit_mode' ),
@@ -788,6 +864,84 @@ final class ShortsController {
 		$items = $this->payloads( array( $short ), $repo, $user_id );
 
 		return new WP_REST_Response( $items[0], 201 );
+	}
+
+	/**
+	 * Refuse a new upload session past either daily limit.
+	 *
+	 * @param int               $user_id Account.
+	 * @param ShortsRepository  $repo    Repository.
+	 * @return true|WP_Error
+	 */
+	private function upload_quota( int $user_id, ShortsRepository $repo ) {
+		$published = $this->publish_quota( $user_id, $repo );
+		if ( is_wp_error( $published ) ) {
+			return $published;
+		}
+
+		if ( Permissions::current_user_can_manage() ) {
+			return true;
+		}
+
+		if ( (int) get_transient( $this->start_counter_key( $user_id ) ) >= self::MAX_UPLOAD_STARTS_PER_DAY ) {
+			return $this->quota_error();
+		}
+
+		return true;
+	}
+
+	/**
+	 * Refuse publishing past the daily video limit. Managers are exempt.
+	 *
+	 * @param int              $user_id Account.
+	 * @param ShortsRepository $repo    Repository.
+	 * @return true|WP_Error
+	 */
+	private function publish_quota( int $user_id, ShortsRepository $repo ) {
+		if ( Permissions::current_user_can_manage() ) {
+			return true;
+		}
+
+		$since = gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS );
+		if ( $repo->count_since( $user_id, $since ) >= self::MAX_UPLOADS_PER_DAY ) {
+			return $this->quota_error();
+		}
+
+		return true;
+	}
+
+	/**
+	 * Count one opened upload session against today's allowance.
+	 *
+	 * @param int $user_id Account.
+	 */
+	private function count_upload_start( int $user_id ): void {
+		$key = $this->start_counter_key( $user_id );
+		set_transient( $key, (int) get_transient( $key ) + 1, DAY_IN_SECONDS );
+	}
+
+	/**
+	 * The transient holding today's session count for an account.
+	 *
+	 * @param int $user_id Account.
+	 */
+	private function start_counter_key( int $user_id ): string {
+		return 'animeh_tok_starts_' . $user_id . '_' . gmdate( 'Ymd' );
+	}
+
+	/**
+	 * The answer for an account that has used its day.
+	 */
+	private function quota_error(): WP_Error {
+		return new WP_Error(
+			'animeh_upload_quota',
+			sprintf(
+				/* translators: %d: videos per day */
+				__( 'Bugünlük yükleme sınırına ulaştın (günde %d video). Yarın tekrar dene.', 'animeh' ),
+				self::MAX_UPLOADS_PER_DAY
+			),
+			array( 'status' => 429 )
+		);
 	}
 
 	/**

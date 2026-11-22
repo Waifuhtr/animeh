@@ -476,3 +476,41 @@ sunucu henüz neyin okunmadığını söylemeden bir şey okundu sayılırdı. O
 İzlenen bölümler ve kitaplık zaten temizleniyordu aynı sebepten — bir cüzdan
 bakiyesi ya da profil istatistiği de tam olarak o kadar kişisel, paylaşılan
 bir telefonda bir sonraki kişiye miras kalmamalı.
+
+
+---
+
+## Ağ: bir sağlayıcıda hızlı, diğerinde yavaş (0.6.9)
+
+Aynı uygulama Türk Telekom hattında hızlı, Turkcell hattında (500 Mbps
+olmasına rağmen) geç açılıp yavaş yükleniyordu. Hız değil, bağlantı kurma
+sorunu: üç tanıdık sebep ve OkHttp 4'ün hiçbirine karşı koruması yok.
+
+1. **IPv6 veriliyor ama düzgün çalışmıyor.** Telefonun IPv6 adresi varsa
+   sistem bir sunucunun IPv6 adreslerini önce verir ve OkHttp 4 adresleri
+   sırayla dener ("Happy Eyeballs" yok). API sunucusunun (İstanbul'da,
+   yalnızca IPv4) bundan etkilenmemesi ama Backblaze B2, Firebase ve görsel
+   CDN'lerinin (hepsinde IPv6 var) etkilenmesi, "uygulama açılıyor ama
+   görselli/videolu her şey sürünüyor" tablosuyla birebir örtüşüyor.
+2. **Yavaş ya da paket düşüren DNS.** Her yeni sunucu adı için sistem
+   çözücüsü bekleniyor.
+3. **Her bağlantıda yeniden çözümleme.**
+
+`data/remote/ResilientDns.kt` hepsini karşılıyor ve tüm OkHttp
+istemcilerinde (API, görseller, video, manga okuyucu döşemeleri) kullanılıyor:
+
+- IPv4 adresleri önce, IPv6 sonra (yedek olarak listede kalıyor).
+- Sistem çözücüsüne 1.2 sn veriliyor; cevap gelmezse yanında
+  DNS-over-HTTPS (Cloudflare, olmazsa Google — IP adresiyle ulaşılıyor)
+  başlatılıyor, hangisi önce cevap verirse o kullanılıyor.
+- Cevaplar 10 dk bellekte tutuluyor; ikisi de başarısızsa 6 saate kadar
+  eski cevap kullanılıyor. Ağ değişince (Wi-Fi ↔ mobil) önbellek siliniyor.
+- Bağlantı zaman aşımı 15 sn'den 10 sn'ye indi (adres başına).
+- Açılış ekranının en kısa süresi 900 ms'den 350 ms'ye indi.
+
+Birim testi: `ResilientDnsTest` (yavaş sistem çözücüsü yedeğe kaybediyor,
+IPv4 önce, önbellek, ikisi de başarısızsa hata).
+
+Hâlâ yavaşsa sebep sunucu tarafındaki yönlendirme olabilir (sağlayıcının
+barındırma firmasına giden yolu). Bunu uygulama düzeltemez; o hatta
+`ping`/`traceroute oyunceviri.riaslink.fun` ile bakmak gerekir.

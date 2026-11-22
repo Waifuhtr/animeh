@@ -931,6 +931,49 @@ step(
 	}
 );
 
+step(
+	'GET /chapters/{id}/pages — taslak bölüm 404',
+	static function () use ( $wpdb ): void {
+		foreach ( array( array( 'published' => 0 ), array() ) as $index => $episode ) {
+			$wpdb->rows = array(
+				'works'    => array( animeh_work_row( array( 'kind' => 'manga', 'published' => 0 === $index ? 1 : 0 ) ) ),
+				'episodes' => array( animeh_episode_row( $episode ) ),
+			);
+
+			$response = ( new MangaController() )->pages( new WP_REST_Request( array( 'id' => 1 ) ) );
+
+			if ( ! $response instanceof WP_Error || 404 !== ( $response->get_error_data()['status'] ?? 0 ) ) {
+				throw new RuntimeException( 'taslak ' . ( 0 === $index ? 'bölüm' : 'eser' ) . ' açıldı' );
+			}
+		}
+
+		$wpdb->rows = array();
+	}
+);
+
+step(
+	'/wp/v2/users dışarıya kapalı',
+	static function (): void {
+		$routes = \Animeh\Rest\UserPrivacy::filter_endpoints(
+			array(
+				'/wp/v2/posts'                  => array(),
+				'/wp/v2/users'                  => array(),
+				'/wp/v2/users/(?P<id>[\d]+)'    => array(),
+				'/wp/v2/users/me'               => array(),
+			)
+		);
+
+		if ( array( '/wp/v2/posts' ) !== array_keys( $routes ) ) {
+			throw new RuntimeException( 'kalan rotalar: ' . implode( ', ', array_keys( $routes ) ) );
+		}
+
+		$oembed = \Animeh\Rest\UserPrivacy::filter_oembed( array( 'title' => 'x', 'author_name' => 'admin', 'author_url' => 'u' ) );
+		if ( array( 'title' => 'x' ) !== $oembed ) {
+			throw new RuntimeException( 'oEmbed yazar adını taşıyor' );
+		}
+	}
+);
+
 /* ── AnimehTok ───────────────────────────────────────────────────────── */
 
 echo "\nAnimehTok\n";

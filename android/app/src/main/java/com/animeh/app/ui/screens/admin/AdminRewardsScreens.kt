@@ -423,7 +423,7 @@ internal fun GrantPointsDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     leadingIcon = {
-                        Icon(Icons.Filled.Stars, null, tint = AccentBright)
+                        Icon(Icons.Filled.Stars, null, tint = MaterialTheme.colorScheme.primary)
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )

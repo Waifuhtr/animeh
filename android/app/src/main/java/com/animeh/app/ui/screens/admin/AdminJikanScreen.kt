@@ -290,7 +290,7 @@ private fun JikanRow(hit: JikanHitDto, importing: Boolean, onImport: () -> Unit)
         Column(Modifier.weight(1f)) {
             Text(hit.title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(hit.type, style = MaterialTheme.typography.labelSmall, color = AccentBright)
+                Text(hit.type, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 if (hit.score > 0) {
                     Spacer(Modifier.width(8.dp))
                     Icon(Icons.Filled.Star, null, tint = StatusWarning, modifier = Modifier.size(12.dp))

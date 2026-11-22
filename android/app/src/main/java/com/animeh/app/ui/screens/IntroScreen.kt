@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import com.animeh.app.domain.KIND_ANIME
 import com.animeh.app.domain.KIND_MANGA
 import com.animeh.app.domain.KIND_NOVEL
+import com.animeh.app.ui.components.AnimehWordmark
 import com.animeh.app.ui.theme.*
 
 /**
@@ -36,9 +38,13 @@ import com.animeh.app.ui.theme.*
  *
  * One page rather than a carousel: there are three things here and they fit
  * on one screen, and every extra swipe before the app is one more chance to
- * close it. Each shelf is shown in its own colour, the same one its covers,
- * tabs and buttons carry everywhere after this — so this page also quietly
- * teaches the colours.
+ * close it. Each shelf's name is written in its own colour, the same one its
+ * covers, tabs and buttons carry everywhere after this — so this page also
+ * quietly teaches the colours.
+ *
+ * A list, not three cards: the earlier version boxed each shelf in a card
+ * with an icon in a tinted tile, under a gradient wordmark on a gradient
+ * ground — the stock first-run screen. Type and hairlines do the same job.
  */
 @Composable
 fun IntroOverlay(onStart: () -> Unit) {
@@ -52,104 +58,79 @@ fun IntroOverlay(onStart: () -> Unit) {
                 indication = null,
                 onClick = {},
             )
-            .background(
-                Brush.verticalGradient(
-                    0f to AccentContainer,
-                    0.45f to SurfaceBase,
-                    1f to SurfaceBase,
-                )
-            )
+            .background(SurfaceBase)
             .systemBarsPadding()
             .padding(horizontal = 24.dp, vertical = 24.dp),
     ) {
         Column(Modifier.fillMaxSize()) {
-            Spacer(Modifier.weight(0.8f))
-
-            Text(
-                "Animeh",
-                style = TextStyle(
-                    fontSize = 40.sp,
-                    fontWeight = FontWeight.Bold,
-                    brush = Brush.horizontalGradient(listOf(AccentBright, Color.White, AccentPrimary)),
-                ),
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Anime izle, manga ve roman oku.\nHepsi tek yerde.",
-                style = MaterialTheme.typography.titleMedium,
-                color = TextSecondary,
-            )
-
-            Spacer(Modifier.height(36.dp))
-
-            IntroRow(
-                kind = KIND_ANIME,
-                icon = Icons.Filled.PlayArrow,
-                title = "Anime",
-                body = "Bölümleri izle, kaldığın yerden devam et, arkadaşlarınla birlikte izle.",
-            )
-            Spacer(Modifier.height(14.dp))
-            IntroRow(
-                kind = KIND_MANGA,
-                icon = Icons.AutoMirrored.Filled.MenuBook,
-                title = "Manga",
-                body = "Uzun şerit sayfalarla manga ve manhwa oku.",
-            )
-            Spacer(Modifier.height(14.dp))
-            IntroRow(
-                kind = KIND_NOVEL,
-                icon = Icons.Filled.AutoStories,
-                title = "Roman",
-                body = "Yazı boyutunu, yazı tipini ve sayfa rengini kendine göre ayarla.",
-            )
+            AnimehWordmark(height = 26.dp)
 
             Spacer(Modifier.weight(1f))
 
+            Text(
+                "Anime izle,\nmanga ve roman oku.",
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Hepsi tek yerde, kaldığın yerden.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextSecondary,
+            )
+
+            Spacer(Modifier.height(32.dp))
+
+            IntroRow(
+                kind = KIND_ANIME,
+                title = "Anime",
+                body = "Bölümleri izle, kaldığın yerden devam et, arkadaşlarınla birlikte izle.",
+            )
+            IntroRow(
+                kind = KIND_MANGA,
+                title = "Manga",
+                body = "Uzun şerit sayfalarla manga ve manhwa oku.",
+            )
+            IntroRow(
+                kind = KIND_NOVEL,
+                title = "Roman",
+                body = "Yazı boyutunu, yazı tipini ve sayfa rengini kendine göre ayarla.",
+                last = true,
+            )
+
+            Spacer(Modifier.height(32.dp))
+
             Button(
                 onClick = onStart,
-                shape = RoundedCornerShape(28.dp),
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
-                Text("Başla", style = MaterialTheme.typography.titleMedium)
+                Text("Başla", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
 
 @Composable
-private fun IntroRow(kind: String, icon: ImageVector, title: String, body: String) {
-    val accent = kindAccent(kind)
-
-    Surface(
-        color = SurfaceCard,
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                color = accent.copy(alpha = 0.18f),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(icon, null, tint = accent, modifier = Modifier.padding(12.dp))
-            }
-
-            Spacer(Modifier.width(14.dp))
-
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accent,
-                )
-                Text(
-                    body,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Start,
-                )
-            }
+private fun IntroRow(kind: String, title: String, body: String, last: Boolean = false) {
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalDivider(color = DividerSubtle)
+        Row(Modifier.padding(vertical = 14.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = kindAccent(kind),
+                modifier = Modifier.width(88.dp),
+            )
+            Text(
+                body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary,
+                modifier = Modifier.weight(1f),
+            )
         }
+        if (last) HorizontalDivider(color = DividerSubtle)
     }
 }

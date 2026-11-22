@@ -245,6 +245,33 @@ için beklediği çeyrek saniyenin kat kat üstünde. Ekrandaki video ilk 800
 milisaniye bağlantıyı kendine alıyor, ondan sonra diğerleri başlıyor, ve her
 kaydırma önceki ön yüklemeyi iptal ediyor.
 
+### 6. Ön yükleme artık bağlantı hızına göre (0.6.9)
+
+Sabit "sonraki üç videonun ilk 1 MB'ı" iki uçta da yanlıştı: hızlı bir
+fiber hatta kaydırınca yine kısa bir bekleme oluyordu, yavaş bir mobil
+hatta da ön yükleme ekrandaki videonun bant genişliğini yiyordu.
+`ShortsPlayer.planFor(bit/sn)` artık hattın hızına göre plan seçiyor:
+
+| Hız | Kaç video ileri | Sıradaki | Diğerleri | Bekleme |
+|---|---|---|---|---|
+| ≥ 20 Mbps | 4 | **tamamı** (en çok 24 MB) | 3 MB | 250 ms |
+| 6–20 Mbps | 3 | 4 MB | 1.5 MB | 500 ms |
+| 1.5–6 Mbps | 2 | 1.5 MB | 512 KB | 800 ms |
+| < 1.5 Mbps ya da Veri Tasarrufu açık | 1 | 512 KB | — | 1.2 sn |
+
+Hız iki kaynaktan okunuyor: ön yüklemenin kendi ölçtüğü aktarım hızı
+(256 KB'tan büyük aktarımlar, yumuşatılmış) ve ExoPlayer'ın
+`DefaultBandwidthMeter`'ı (süreç boyunca paylaşılan tek örnek, yani akışa
+her girişte sıfırdan tahmin etmiyor). Hızlı hatta sıradaki video tamamen
+diskte olduğu için kaydırma, ağdan değil önbellekten okuma oluyor.
+
+İki hata da düzeltildi: bir video yazılmaya başlamadan "ısıtıldı" diye
+işaretleniyordu, kaydırma yazmayı yarıda kesince bir daha hiç ısıtılmıyordu
+— artık yalnızca yazma bitince işaretleniyor. Ve sıradaki videoların
+kapak görselleri de (4 tane) önceden indiriliyor; önceden kapak ancak sayfa
+çizilirken isteniyordu, hızlı kaydırmada önce siyah, sonra kapak, sonra
+video görünüyordu.
+
 ### Ve asıl tavan: bit hızı
 
 Yukarıdakiler ilk kare için gereken **bayt miktarını** düşürüyor ama **bit

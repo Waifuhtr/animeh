@@ -43,7 +43,7 @@ data class UserDto(
      */
     val frame: FrameDto? = null,
     /** A slug from the palette, never a colour value. */
-    val theme: String = "amethyst",
+    val theme: String = "shu",
 )
 
 @Serializable

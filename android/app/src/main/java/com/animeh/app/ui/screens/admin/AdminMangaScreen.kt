@@ -194,7 +194,7 @@ private fun BridgeCard(
                 Text(
                     "Bağlı: $site",
                     style = MaterialTheme.typography.labelMedium,
-                    color = AccentBright,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
 
@@ -233,7 +233,7 @@ private fun SyncCard(
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Download, null, tint = AccentPrimary, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Download, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     stringResource(R.string.admin_manga_sync),
@@ -300,7 +300,7 @@ private fun MirrorCard(
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.CloudSync, null, tint = AccentPrimary, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.CloudSync, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     stringResource(R.string.admin_manga_mirror),
@@ -311,7 +311,7 @@ private fun MirrorCard(
                 Text(
                     "$mirrored / $total",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (total > 0 && mirrored >= total) AccentBright else TextMuted,
+                    color = if (total > 0 && mirrored >= total) MaterialTheme.colorScheme.primary else TextMuted,
                 )
             }
 
@@ -320,7 +320,7 @@ private fun MirrorCard(
             LinearProgressIndicator(
                 progress = { if (total > 0) mirrored.toFloat() / total else 0f },
                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-                color = AccentPrimary,
+                color = MaterialTheme.colorScheme.primary,
                 trackColor = Color.White.copy(alpha = 0.12f),
             )
 
@@ -456,10 +456,10 @@ private fun SourceChip(
     Box(
         modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (active) AccentPrimary.copy(alpha = 0.2f) else Color.Transparent)
+            .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else Color.Transparent)
             .border(
                 1.dp,
-                if (active) AccentPrimary else Color.White.copy(alpha = 0.12f),
+                if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.12f),
                 RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick)
@@ -469,7 +469,7 @@ private fun SourceChip(
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (active) AccentBright else TextMuted,
+            color = if (active) MaterialTheme.colorScheme.primary else TextMuted,
         )
     }
 }

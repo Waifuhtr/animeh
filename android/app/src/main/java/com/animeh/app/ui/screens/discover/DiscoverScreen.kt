@@ -305,16 +305,9 @@ private fun DiscoverHeader(onSchedule: () -> Unit) {
     ) {
         Column(Modifier.padding(vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.AutoAwesome,
-                    null,
-                    tint = AccentBright,
-                    modifier = Modifier.size(28.dp),
-                )
-                Spacer(Modifier.width(10.dp))
                 Text(
                     stringResource(R.string.nav_discover),
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
@@ -377,14 +370,14 @@ private fun SearchRow(
         ) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = if (open) AccentPrimary else SurfaceCard,
+                color = if (open) MaterialTheme.colorScheme.primary else SurfaceCard,
                 modifier = Modifier.size(52.dp).clickable(onClick = onToggleFilters),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Filled.Tune,
                         stringResource(R.string.discover_filters),
-                        tint = if (open) Color.White else AccentBright,
+                        tint = if (open) Color.White else MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -435,7 +428,7 @@ private fun FormatChips(
                 label = { Text(label) },
                 shape = RoundedCornerShape(20.dp),
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = AccentPrimary,
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
                     selectedLabelColor = Color.White,
                 ),
             )
@@ -464,7 +457,7 @@ private fun FilterCard(
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Tune, null, tint = AccentBright, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Tune, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     stringResource(R.string.discover_filters),
@@ -550,7 +543,7 @@ private fun FilterDropdown(
                 .padding(vertical = 12.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, tint = AccentBright, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
             Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Text(
@@ -588,8 +581,6 @@ private fun ResultsBar(total: Int, asList: Boolean, onLayout: (Boolean) -> Unit)
         Modifier.fillMaxWidth().padding(top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.AutoAwesome, null, tint = AccentBright, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
         Text(
             stringResource(R.string.discover_results),
             style = MaterialTheme.typography.titleMedium,
@@ -623,7 +614,7 @@ private fun LayoutToggle(
 ) {
     Surface(
         shape = RoundedCornerShape(11.dp),
-        color = if (selected) AccentPrimary else Color.Transparent,
+        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
         modifier = Modifier.size(38.dp).clickable(onClick = onClick),
     ) {
         Box(contentAlignment = Alignment.Center) {

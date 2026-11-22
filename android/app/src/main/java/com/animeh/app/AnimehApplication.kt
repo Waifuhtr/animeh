@@ -90,6 +90,10 @@ class AnimehApplication : Application(), ImageLoaderFactory {
         // connection again, rather than waiting for the next episode.
         scope.launch {
             networkMonitor.connectionClass.drop(1).collect {
+                // Answers from the last network may point along routes this
+                // one does not have.
+                com.animeh.app.data.remote.ResilientDns.shared.clear()
+
                 if (networkMonitor.isOnline()) {
                     libraryRepository.syncPending()
                 }

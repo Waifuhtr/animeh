@@ -3,9 +3,9 @@
 2026-10-10'da konuşuldu; sırası kullanıcıyla birlikte belirlenecek.
 
 ## Düzeltmeler
-1. `/chapters/{id}/pages` yayınlanmamış (taslak) bölüm ve eserleri giriş yapmış herkese açıyor — yayın kontrolü eklenmeli.
-2. Shorts yüklemesi: istemcinin bildirdiği `content_type` B2'ye yazılıyor, boyut sınırı parça bağlantılarında imzalanmadığı için aşılabiliyor, kullanıcı başına yükleme sınırı yok.
-3. Canlı sitede `/wp-json/wp/v2/users` yönetici kullanıcı adını gösteriyor — eklentiden kapatılmalı.
+1. ~~`/chapters/{id}/pages` taslakları açıyor~~ — 0.6.7'de kapatıldı.
+2. ~~Shorts yüklemesi: içerik türü, boyut, kullanıcı başına sınır~~ — 0.6.7'de kapatıldı (tür sunucuda, gerçek boyut HEAD ile, günde 20 video).
+3. ~~`/wp-json/wp/v2/users` yönetici adını gösteriyor~~ — 0.6.7'de kapatıldı (eklenti canlıya yüklenince etkin olur).
 4. `roman-jikan-duzeltmeler` dalı GitHub'a gönderilip varsayılan dala birleştirilmeli (CI ve ekran testleri çalışsın).
 5. Canlı sitede manga olmayan eserlerin bölümlerine bağlı sayfa kayıtları var (2026-10-11'de görüldü: "Overflow" bölümleri 13–20, "Love Me: Hide and Seek" bölümü 21). 0.6.4 eklentisi ve 0.6.5 uygulaması bunları yok sayıyor; kayıtların silinmesi kullanıcının onayını bekliyor.
 

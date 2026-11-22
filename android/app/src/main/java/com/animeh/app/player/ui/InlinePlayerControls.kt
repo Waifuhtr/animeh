@@ -145,7 +145,7 @@ fun InlinePlayerControls(
                         Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
                                 Modifier.size(34.dp),
-                                color = AccentPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                                 strokeWidth = 3.dp,
                             )
                         }
@@ -155,7 +155,7 @@ fun InlinePlayerControls(
                             modifier = Modifier.size(56.dp),
                             shape = CircleShape,
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = AccentPrimary,
+                                containerColor = MaterialTheme.colorScheme.primary,
                             ),
                         ) {
                             Icon(
@@ -163,7 +163,7 @@ fun InlinePlayerControls(
                                 stringResource(
                                     if (state.phase.isPlaying) R.string.player_pause else R.string.player_play
                                 ),
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(30.dp),
                             )
                         }
@@ -246,8 +246,8 @@ private fun InlineSeekRow(
                 },
                 enabled = state.canSeek,
                 colors = SliderDefaults.colors(
-                    thumbColor = AccentPrimary,
-                    activeTrackColor = AccentPrimary,
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
                     inactiveTrackColor = Color.White.copy(alpha = 0.25f),
                 ),
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
@@ -368,7 +368,7 @@ private fun InlineMessage(
             )
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onAction) {
-                Text(actionLabel, color = AccentPrimary)
+                Text(actionLabel, color = MaterialTheme.colorScheme.primary)
             }
         }
     }

@@ -240,7 +240,7 @@ private fun OptionRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
-            color = if (selected) AccentPrimary else MaterialTheme.colorScheme.onSurface,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
 
@@ -250,7 +250,7 @@ private fun OptionRow(
         }
 
         if (selected) {
-            Icon(Icons.Filled.Check, null, tint = AccentPrimary, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         }
     }
 }

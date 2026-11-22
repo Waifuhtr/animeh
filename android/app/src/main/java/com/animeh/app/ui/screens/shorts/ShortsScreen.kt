@@ -41,6 +41,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
 import com.animeh.app.R
 import com.animeh.app.data.remote.dto.ShortCommentDto
 import com.animeh.app.data.remote.dto.ShortDto
@@ -109,6 +111,18 @@ fun ShortsScreen(
         // buffers into the next item by itself; this is what keeps a fast
         // scroll ahead of the thumb rather than only a steady one.
         engine.warm(state.items.drop(page + 1).map { it.videoUrl })
+
+        // And their covers, which are what the next page shows until its
+        // first frame lands. Without this the cover itself was only asked for
+        // when the page was composed — mid-swipe — so a fast swipe showed
+        // black, then the cover, then the video.
+        state.items.drop(page + 1).take(COVER_PREFETCH).forEach { next ->
+            if (next.coverUrl.isNotBlank()) {
+                context.imageLoader.enqueue(
+                    ImageRequest.Builder(context).data(next.coverUrl).build()
+                )
+            }
+        }
 
         state.items.getOrNull(page)?.let { viewModel.watched(it.id) }
         viewModel.loadMoreIfNeeded(page)
@@ -205,7 +219,7 @@ fun ShortsScreen(
                     Spacer(Modifier.height(6.dp))
 
                     TextButton(onClick = engine::retry) {
-                        Text(stringResource(R.string.retry), color = AccentPrimary)
+                        Text(stringResource(R.string.retry), color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -525,6 +539,9 @@ private fun resizeFor(short: ShortDto, frameWidth: Float, frameHeight: Float): I
  */
 private const val MAX_CROP = 0.25f
 
+/** How many of the next covers are fetched ahead of the swipe. */
+private const val COVER_PREFETCH = 4
+
 /**
  * Who made it, what they said, and what it is playing.
  */
@@ -661,7 +678,7 @@ private fun ActionRail(
                 Icon(
                     Icons.Filled.AddCircle,
                     contentDescription = stringResource(R.string.tok_follow),
-                    tint = AccentPrimary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .offset(y = 10.dp)
                         .size(22.dp)
@@ -692,7 +709,7 @@ private fun ActionRail(
 
         RailAction(
             icon = if (short.saved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-            tint = if (short.saved) AccentPrimary else Color.White,
+            tint = if (short.saved) MaterialTheme.colorScheme.primary else Color.White,
             label = count(short.saveCount),
             description = stringResource(R.string.tok_save),
             onClick = onSave,

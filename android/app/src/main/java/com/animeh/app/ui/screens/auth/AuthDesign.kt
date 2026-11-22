@@ -46,6 +46,8 @@ import com.animeh.app.ui.theme.StatusError
 import com.animeh.app.ui.theme.StatusSuccess
 import com.animeh.app.ui.theme.StatusWarning
 import com.animeh.app.ui.theme.SurfaceCard
+import com.animeh.app.ui.theme.SurfaceRaised
+import com.animeh.app.ui.theme.DividerSubtle
 import com.animeh.app.ui.theme.SurfaceOverlay
 import com.animeh.app.ui.theme.TextMuted
 import com.animeh.app.ui.theme.TextPrimary
@@ -62,7 +64,7 @@ import com.animeh.app.ui.theme.TextSecondary
  * The artwork itself is not in the repository. It is looked up by name in
  * `assets/auth/`, so it can be replaced without touching any code — see
  * `assets/auth/OKU.md`. A missing file is not an error; the cover falls back
- * to a gradient and the screen works exactly as well.
+ * to a plain ground and the screen works exactly as well.
  */
 
 /** How tall the artwork is, as a share of the screen. */
@@ -119,17 +121,9 @@ fun AuthCover(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                // No artwork yet. A flat black rectangle would look like a
-                // failed load; this looks deliberate until the file arrives.
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(AccentDeep.copy(alpha = 0.55f), SurfaceCard, MaterialTheme.colorScheme.background)
-                            )
-                        )
-                )
+                // No artwork yet: one raised step of the ground, which the
+                // bottom scrim hands over to the page like a picture would.
+                Box(Modifier.fillMaxSize().background(SurfaceRaised))
             }
 
             // Two scrims: a light one at the top so the back button and the
@@ -179,11 +173,12 @@ fun AuthCover(
                     .fillMaxWidth()
                     .padding(start = 24.dp, end = 24.dp, bottom = 4.dp),
             ) {
+                // One colour for the whole headline. A word picked out in
+                // the accent, and a sparkle beside the line under it, is the
+                // signature of a generated login page; the picture is what
+                // makes this one ours.
                 Text(
-                    buildAnnotatedString {
-                        append(lead)
-                        withStyle(SpanStyle(color = AccentBright)) { append(accent) }
-                    },
+                    lead + accent,
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary,
@@ -191,23 +186,11 @@ fun AuthCover(
 
                 Spacer(Modifier.height(6.dp))
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Filled.AutoAwesome,
-                        null,
-                        tint = AccentBright,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        buildAnnotatedString {
-                            append(subtitleLead)
-                            withStyle(SpanStyle(color = AccentBright)) { append(subtitleAccent) }
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                    )
-                }
+                Text(
+                    subtitleLead + subtitleAccent,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = TextSecondary,
+                )
             }
         }
     }
@@ -218,9 +201,8 @@ fun AuthCover(
 fun AuthCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = SurfaceCard.copy(alpha = 0.72f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.06f)),
+        shape = RoundedCornerShape(16.dp),
+        color = SurfaceCard,
     ) {
         Column(Modifier.padding(18.dp), content = content)
     }
@@ -297,11 +279,11 @@ fun AuthPasswordField(
 
 @Composable
 private fun authFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = SurfaceOverlay.copy(alpha = 0.55f),
-    unfocusedContainerColor = SurfaceOverlay.copy(alpha = 0.35f),
-    focusedBorderColor = AccentPrimary.copy(alpha = 0.7f),
-    unfocusedBorderColor = Color.White.copy(alpha = 0.07f),
-    cursorColor = AccentBright,
+    focusedContainerColor = SurfaceRaised,
+    unfocusedContainerColor = SurfaceRaised,
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = DividerSubtle,
+    cursorColor = MaterialTheme.colorScheme.primary,
     focusedTextColor = TextPrimary,
     unfocusedTextColor = TextPrimary,
 )
@@ -309,8 +291,9 @@ private fun authFieldColors() = OutlinedTextFieldDefaults.colors(
 /**
  * The one button on the screen, and it looks like it.
  *
- * The gradient is the app's accent read left to right, so the primary action
- * is the brightest thing on a page that is otherwise dark blocks and grey text.
+ * A solid fill of the accent with ink on it — the brightest thing on a page
+ * that is otherwise dark grounds and paper text. It used to be a three-stop
+ * gradient with white text and an arrow, which read as a template.
  */
 @Composable
 fun AuthSubmitButton(
@@ -323,50 +306,28 @@ fun AuthSubmitButton(
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
-        shape = RoundedCornerShape(16.dp),
-        contentPadding = PaddingValues(0.dp),
+        shape = RoundedCornerShape(12.dp),
         elevation = null,
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color.Transparent,
-            disabledContainerColor = Color.Transparent,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = SurfaceOverlay,
+            disabledContentColor = TextMuted,
         ),
-        modifier = modifier.fillMaxWidth().height(54.dp),
+        modifier = modifier.fillMaxWidth().height(52.dp),
     ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    if (enabled && !loading) {
-                        Brush.horizontalGradient(listOf(AccentDeep, AccentPrimary, AccentBright))
-                    } else {
-                        SolidColor(SurfaceOverlay)
-                    }
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    Modifier.size(22.dp),
-                    strokeWidth = 2.dp,
-                    color = Color.White,
-                )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (enabled) Color.White else TextMuted,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowForward,
-                        null,
-                        tint = if (enabled) Color.White else TextMuted,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+        if (loading) {
+            CircularProgressIndicator(
+                Modifier.size(22.dp),
+                strokeWidth = 2.dp,
+                color = TextSecondary,
+            )
+        } else {
+            Text(
+                text,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
@@ -415,7 +376,7 @@ fun PasswordStrength(password: String, modifier: Modifier = Modifier) {
                         .weight(1f)
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background((if (filled) colour else Color.White).copy(alpha = alpha))
+                        .background((if (filled) colour else TextPrimary).copy(alpha = alpha))
                 )
             }
         }
@@ -454,9 +415,6 @@ fun PasswordStrength(password: String, modifier: Modifier = Modifier) {
 
 /**
  * The line at the bottom that leads to the other screen.
- *
- * The rule under the link is from the design; it is what makes it read as the
- * way out of this page rather than a caption.
  */
 @Composable
 fun AuthSwitch(question: String, action: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -469,17 +427,9 @@ fun AuthSwitch(question: String, action: String, onClick: () -> Unit, modifier: 
                     action,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = AccentBright,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
-
-        Box(
-            Modifier
-                .width(56.dp)
-                .height(2.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(AccentPrimary.copy(alpha = 0.7f))
-        )
     }
 }

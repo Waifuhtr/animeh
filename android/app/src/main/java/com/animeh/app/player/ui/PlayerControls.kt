@@ -338,7 +338,7 @@ private fun CenterControls(
         if (busy) {
             Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
-                    color = AccentPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     strokeWidth = 3.dp,
                     modifier = Modifier.size(46.dp),
                 )
@@ -349,14 +349,14 @@ private fun CenterControls(
                 onClick = onPlayPause,
                 modifier = Modifier.size(72.dp),
                 shape = CircleShape,
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = AccentPrimary),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) {
                 Icon(
                     imageVector = if (state.phase.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = stringResource(
                         if (state.phase.isPlaying) R.string.player_pause else R.string.player_play
                     ),
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(38.dp),
                 )
             }
@@ -440,8 +440,8 @@ private fun BottomBar(
                     },
                     enabled = state.canSeek,
                     colors = SliderDefaults.colors(
-                        thumbColor = AccentPrimary,
-                        activeTrackColor = AccentPrimary,
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
                         inactiveTrackColor = Color.Transparent,
                     ),
                     modifier = Modifier.fillMaxWidth(),
@@ -493,7 +493,7 @@ private fun UpNextCard(
         modifier = modifier.widthIn(max = 300.dp),
         shape = RoundedCornerShape(12.dp),
         color = Color.Black.copy(alpha = 0.82f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, AccentPrimary.copy(alpha = 0.6f)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
     ) {
         Row(
             Modifier.padding(14.dp),
@@ -521,7 +521,7 @@ private fun UpNextCard(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Icon(Icons.Filled.PlayCircle, null, tint = AccentPrimary, modifier = Modifier.size(36.dp))
+            Icon(Icons.Filled.PlayCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
         }
     }
 }
@@ -532,7 +532,7 @@ private fun LoadingIndicator(label: String, modifier: Modifier = Modifier) {
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(color = AccentPrimary, strokeWidth = 3.dp)
+        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp)
         Spacer(Modifier.height(12.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White)
     }

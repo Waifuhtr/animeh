@@ -38,6 +38,7 @@ use Animeh\Rest\SocialController;
 use Animeh\Rest\ShortsController;
 use Animeh\Rest\StorageController;
 use Animeh\Rest\TestController;
+use Animeh\Rest\UserPrivacy;
 use Animeh\Storage\CatalogSchema;
 use Animeh\Storage\FontRepository;
 use Animeh\Storage\FrameRepository;
@@ -79,6 +80,9 @@ final class Plugin {
 		// Registered before `rest_api_init` so the bearer token is resolved by
 		// the time any permission callback asks who is calling.
 		Auth::register();
+
+		// The WordPress user list names the administrator's login to anyone.
+		UserPrivacy::register();
 
 		add_action(
 			'rest_api_init',

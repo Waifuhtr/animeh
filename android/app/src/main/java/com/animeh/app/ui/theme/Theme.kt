@@ -40,11 +40,11 @@ import androidx.core.view.WindowCompat
  */
 private fun schemeFor(accent: ProfileTheme, amoled: Boolean = false) = if (amoled) amoledScheme(accent) else darkColorScheme(
     primary = accent.accent,
-    onPrimary = TextPrimary,
+    onPrimary = accent.onAccent,
     // Derived rather than listed per palette: the container is the accent
     // laid over the app's own surface, which is what keeps a selected chip
     // looking like this product in every colour rather than like twelve.
-    primaryContainer = accent.deep.copy(alpha = 0.55f).compositeOver(SurfaceCard),
+    primaryContainer = accent.deep.copy(alpha = 0.70f).compositeOver(SurfaceCard),
     onPrimaryContainer = accent.accent,
     secondary = accent.accent,
     onSecondary = SurfaceBase,
@@ -76,23 +76,23 @@ private fun schemeFor(accent: ProfileTheme, amoled: Boolean = false) = if (amole
  */
 private fun amoledScheme(accent: ProfileTheme) = darkColorScheme(
     primary = accent.accent,
-    onPrimary = TextPrimary,
+    onPrimary = accent.onAccent,
     primaryContainer = accent.deep.copy(alpha = 0.45f).compositeOver(Color.Black),
     onPrimaryContainer = accent.accent,
     secondary = accent.accent,
     onSecondary = Color.Black,
-    secondaryContainer = Color(0xFF161616),
+    secondaryContainer = Color(0xFF181614),
     onSecondaryContainer = TextPrimary,
     tertiary = StatusInfo,
     background = Color.Black,
     onBackground = TextPrimary,
     surface = Color.Black,
     onSurface = TextPrimary,
-    surfaceVariant = Color(0xFF111111),
+    surfaceVariant = Color(0xFF121110),
     onSurfaceVariant = TextSecondary,
-    surfaceContainer = Color(0xFF111111),
-    surfaceContainerHigh = Color(0xFF181818),
-    surfaceContainerHighest = Color(0xFF1E1E1E),
+    surfaceContainer = Color(0xFF121110),
+    surfaceContainerHigh = Color(0xFF1A1816),
+    surfaceContainerHighest = Color(0xFF211E1B),
     outline = DividerSubtle,
     outlineVariant = DividerSubtle,
     error = StatusError,

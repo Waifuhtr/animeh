@@ -106,7 +106,7 @@ private fun Notice(state: AdBreakState.Notice, modifier: Modifier) {
             Modifier
                 .padding(24.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xE61B1926))
+                .background(Color(0xE61F1C19))
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

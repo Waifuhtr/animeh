@@ -113,7 +113,7 @@ fun LoginScreen(
                     Checkbox(
                         checked = rememberMe,
                         onCheckedChange = { rememberMe = it },
-                        colors = CheckboxDefaults.colors(checkedColor = AccentPrimary),
+                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
                     )
                     Text(
                         stringResource(R.string.auth_remember_me),
@@ -128,7 +128,7 @@ fun LoginScreen(
                     Text(
                         stringResource(R.string.auth_forgot_question),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = AccentBright,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -321,18 +321,18 @@ private fun TermsCheckbox(checked: Boolean, onCheckedChange: (Boolean) -> Unit) 
         Checkbox(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = CheckboxDefaults.colors(checkedColor = AccentPrimary),
+            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
         )
 
         Spacer(Modifier.width(4.dp))
 
         Text(
             buildAnnotatedString {
-                withStyle(SpanStyle(color = AccentBright)) {
+                withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
                     append(stringResource(R.string.auth_terms_use))
                 }
                 append(stringResource(R.string.auth_terms_and))
-                withStyle(SpanStyle(color = AccentBright)) {
+                withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
                     append(stringResource(R.string.auth_terms_privacy))
                 }
                 append(stringResource(R.string.auth_terms_tail))

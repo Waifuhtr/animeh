@@ -268,7 +268,10 @@ private fun ShortGridPage(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                fullWidth { header() }
+                // A grid item lays its children over each other (it is a Box);
+                // a page whose header is more than one row — the sound page's
+                // title and its "Bu sesi kullan" button — needs them stacked.
+                fullWidth { Column(Modifier.fillMaxWidth()) { header() } }
 
                 if (state.items.isEmpty()) {
                     fullWidth {

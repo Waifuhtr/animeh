@@ -28,7 +28,8 @@ android/app/src/main/java/com/animeh/app/
     ├── components/  ortak durum ve kart bileşenleri
     ├── navigation/  rotalar, NavHost
     └── screens/     home, discover, detail, library, profile, settings,
-                     auth, admin
+                     auth, admin, shorts/{feed,create,inbox,profile,search,
+                     settings,theme,wellbeing}
 ```
 
 61 Kotlin dosyası, ~11.000 satır.
@@ -514,3 +515,102 @@ IPv4 önce, önbellek, ikisi de başarısızsa hata).
 Hâlâ yavaşsa sebep sunucu tarafındaki yönlendirme olabilir (sağlayıcının
 barındırma firmasına giden yolu). Bunu uygulama düzeltemez; o hatta
 `ping`/`traceroute oyunceviri.riaslink.fun` ile bakmak gerekir.
+
+## Ekranların kendini tazelemesi ve e-posta doğrulaması (0.6.11)
+
+### "Yeni anime için uygulamayı kapatıp açmak gerekiyor"
+
+Sunucuda katalog önbelleği yok ve REST yanıtları `Cache-Control` taşımıyor,
+yani OkHttp önbelleği de suçlu değildi. Sorun ViewModel'lerdeydi: her liste
+`init { load() }` ile bir kez yükleniyordu. Ana sayfa başlangıç hedefi olduğu
+için ViewModel'i süreç yaşadıkça yaşıyor; yeni eklenen anime de, az önce
+izlenen bölüm de "izlemeye devam et"e ancak uygulama öldürülünce düşüyordu.
+
+- `core/DataChanges`: tek bir olay akışı (`CATALOG`, `PROGRESS`, `LIBRARY`).
+  `api_client`'taki bir interceptor başarılı her GET-dışı isteği yoluna göre
+  sınıflar (`/me/history` → PROGRESS, `/admin/` → CATALOG, diğer `/me/` →
+  LIBRARY); `LibraryRepository.recordProgress` yerel kayıttan sonra PROGRESS
+  yayar (ağ başarısız olsa da).
+- `core/Staleness`: "değişti" işareti + yaş sınırı. Ekranlar olay gelince
+  hemen yüklemez, yalnız **bayat** işaretler — oynatıcı birkaç saniyede bir
+  konum yazar, arkada görünmeyen ana sayfanın her seferinde ağa gitmesi israf.
+- `ui/components/OnResumed`: ekran yeniden görününce (başka ekrandan dönüş
+  veya uygulamanın öne gelmesi; ilk açılış hariç) çağrılır. Ana sayfa (2 dk),
+  Kütüphane/izleme geçmişi (1 dk), Detay (2 dk, yalnız bölüm listesi), Keşfet
+  (5 dk veya katalog değişince, ilk sayfa), Profil (her dönüşte) bayatsa
+  sessizce yeniler.
+- Ana sayfa yenilemeden önce `LibraryRepository.syncPending()` çağırır:
+  oynatıcının son konum bildirimi oynatıcı kapanırken gönderilir ve kapsamıyla
+  birlikte iptal olabilir; önce itilince sunucunun "devam et" listesi az önce
+  bırakılan bölümü içerir.
+
+### E-posta doğrulaması
+
+`core/VerificationGate` (AccountGate gibi tekil): kayıt yanıtı
+`verification_required` dediğinde veya herhangi bir yanıt `EMAIL_UNVERIFIED`
+döndüğünde (`ApiErrorMapper`) dolar; `MainActivity` o zaman her şeyin yerine
+`EmailVerifyScreen`'i çizer (6 hane girilince kendiliğinden gönderir, "tekrar
+gönder" geri sayımlı, "Vazgeç" oturumu kapatır). Doğrulama başarılıysa dönen
+token çiftiyle oturum açılır ve kapı kapanır. Profilde e-posta değişince
+dönen kullanıcıda `email_verified=false` ise ekran hemen açılır.
+
+---
+
+## AnimehTok TikTok güncellemesi (0.7.0)
+
+### Yeni ekranlar ve paketler
+
+`ui/screens/shorts/` alt paketlere bölündü; Tok modunun giriş kabuğu
+`TokShell.kt` (alt çubuk: Ana sayfa · Arkadaşlar · Oluştur · Gelen kutusu ·
+Profil; video sekmelerinde `TokScreenTimeGate`):
+
+| Paket / dosya | Ne var |
+| --- | --- |
+| `ui/screens/shorts/` | `TokShell`, `ShortsScreen`, `ShortsPlayer`, `ShortsViewModel`, `ShortsPages`, `TokIcons`, `TokFeedHandoff`, `TokSingleFeed` |
+| `shorts/feed/` | `TokLongPressSheet`, `TokCommentsSheet`, `TokGestures` (`TokGestureArbiter`), `TokPlaybackPrefs`, `TokReportSheet`, `TokLink`, `CaptionText`, `GhostVideoScreen`, `TokTime` |
+| `shorts/create/` | `TokCameraScreen`/`ViewModel`/`Logic` + `ClipStack` (CameraX `1.4.1`), `TokEditorScreen`/`ViewModel`/`Logic` + `TokEdits` (Media3 `Transformer`), `DraftsScreen`/`DraftMapper`, `StitchScreen`/`StitchPlan` |
+| `shorts/inbox/` | `TokInboxScreen` (tür filtre çipleri ve okunmamış rozeti) |
+| `shorts/profile/` | `TokProfileScreen`/`TokProfileViewModel`, `CollectionsScreen`, `TokGridComponents`, `WatchHistoryScreen` |
+| `shorts/search/` | `TokExploreScreen`, `TokSearchScreen`, `TokSearchHistory` |
+| `shorts/settings/` | `TokSettingsScreen`, `BlockedUsersScreen`, `KeywordFiltersScreen` |
+| `shorts/theme/` | `TokTheme` (`TokColors`, `TokDims`, `TokTab`) |
+| `shorts/wellbeing/` | `ScreenTime`, `ScreenTimeSettingsScreen` (`TokScreenTimeGate`, günlük sınır + mola hatırlatıcısı) |
+
+Ek olarak: `data/repository/ShortDownloader.kt` (imzalı URL'den yeniden
+kodlamadan `MediaStore.Video` / `Movies/Animeh` kaydı),
+`ShortsLibraryRepository.kt`, `AdminShortsScreen.kt` (hedef önizlemeli
+**Şikâyetler** sekmesi) ve `AndroidManifest.xml` / `MainActivity.kt`
+(`https://${roomLinkHost}/tok/*` `autoVerify` + `animeh://tok/*` derin
+bağlantıları).
+
+### `WatchEventQueue`
+
+`data/repository/WatchEventQueue.kt` izleme olaylarını (`WatchSample`:
+`skipped < 2 sn`, `completed ≥ %90 || loops > 0`) yerel `tok_watch_events`
+tablosuna yazar. **20 olay** birikince ya da uygulama arka plana geçince
+`WatchEventBatcher` (eşzamanlı gönderimi engelleyen `Mutex` ile) en fazla
+50'şerlik paketler hâlinde `POST /shorts/events` ucuna gönderir (tek turda en
+çok 10 paket). Gönderim başarısız olursa satırlar silinmez; çevrimdışı tavan
+**1000 olay**dır. Oturum kapatılınca `clear()` başka hesaba veri taşmasını
+önler.
+
+### Metin dosyaları
+
+AnimehTok'un tüm Türkçe arayüz metinleri (`tok_` öneki) üç ayrı kaynak dosyasına
+bölündü:
+
+- `res/values/strings_tok_feed.xml` — akış, uzun basma menüsü, yorumlar, rapor ve hayalet ekran
+- `res/values/strings_tok_studio.xml` — kamera, düzenleyici, Stitch, taslaklar ve planlı yayın
+- `res/values/strings_tok_screens.xml` — profil, koleksiyonlar, oynatma listeleri, arama/keşfet, gelen kutusu, ayarlar ve ekran süresi
+
+### Room v5
+
+`AnimehDatabase` sürüm **5**'e yükseltildi (`MIGRATION_4_5`, `ALL_MIGRATIONS`).
+İki yeni tablo eklendi (`data/local/entity/TokEntities.kt`,
+`data/local/dao/TokDaos.kt`):
+
+- `tok_watch_events` — sunucuya henüz gönderilmemiş izleme olayları
+- `tok_drafts` — cihazda saklanan video taslakları (URI, kesme, gizlilik, düzenleme JSON'u, `publishAt`)
+
+İkisi de önbellek olmadığı için yıkıcı geri dönüşe bırakılmadı; geçiş SQL'i
+elle yazıldı.

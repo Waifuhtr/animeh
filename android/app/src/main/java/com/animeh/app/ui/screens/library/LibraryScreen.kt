@@ -43,6 +43,8 @@ fun LibraryScreen(
     onSignIn: () -> Unit,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
+    com.animeh.app.ui.components.OnResumed(viewModel::onResumed)
+
     if (!signedIn) {
         EmptyState(
             message = stringResource(R.string.auth_login_required),

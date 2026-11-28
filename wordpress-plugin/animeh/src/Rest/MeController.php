@@ -241,9 +241,22 @@ final class MeController {
 			$fields['user_email'] = $email;
 		}
 
+		$before  = get_userdata( $user_id );
 		$updated = wp_update_user( $fields );
 		if ( is_wp_error( $updated ) ) {
 			return new WP_Error( 'WORDPRESS_ERROR', $updated->get_error_message(), array( 'status' => 400 ) );
+		}
+
+		// A new address has to be confirmed like the first one was. The
+		// account is kept either way; until the code is entered, only the
+		// sign-in routes answer it.
+		$changed = isset( $fields['user_email'] )
+			&& $before instanceof \WP_User
+			&& 0 !== strcasecmp( (string) $before->user_email, (string) $fields['user_email'] );
+
+		if ( $changed && \Animeh\Storage\EmailVerification::enabled() && ! \Animeh\Storage\EmailVerification::is_exempt( $user_id ) ) {
+			\Animeh\Storage\EmailVerification::mark_changed_address( $user_id );
+			\Animeh\Storage\EmailVerification::send_code( $user_id );
 		}
 
 		return new WP_REST_Response( array( 'user' => AuthController::user_payload( $user_id ) ) );

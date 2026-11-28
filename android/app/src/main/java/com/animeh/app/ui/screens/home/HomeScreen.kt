@@ -80,6 +80,10 @@ fun HomeScreen(
     val announcements by viewModel.announcements.collectAsStateWithLifecycle()
     val labels by viewModel.labels.collectAsStateWithLifecycle()
 
+    // Back from an episode, from a detail page, or from the background: a
+    // new anime or the episode just watched shows up without a restart.
+    com.animeh.app.ui.components.OnResumed(viewModel::onResumed)
+
     when (val current = state) {
         is UiState.Loading -> HomeSkeleton()
 

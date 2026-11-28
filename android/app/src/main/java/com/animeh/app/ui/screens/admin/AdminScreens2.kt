@@ -195,6 +195,10 @@ fun AdminEpisodeEditScreen(
                     )
                 }
 
+                state.fontNotice?.let { notice ->
+                    FontNoticeCard(notice, warning = state.fontWarning, onDismiss = viewModel::dismissFontNotice)
+                }
+
                 state.uploadProgress?.let { progress ->
                     Column {
                         Text(
@@ -697,6 +701,8 @@ private fun DeviceLogList(
 @Composable
 fun AdminFontsScreen(onBack: () -> Unit, viewModel: AdminFontsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val searching by viewModel.searching.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
 
     AdminScaffold(stringResource(R.string.admin_fonts), onBack) { padding ->
         Box(Modifier.padding(padding)) {
@@ -717,12 +723,24 @@ fun AdminFontsScreen(onBack: () -> Unit, viewModel: AdminFontsViewModel = hiltVi
                                 headlineContent = { Text("İstenen fontlar") },
                                 supportingContent = {
                                     Text(
-                                        "Altyazıların istediği ama burada olmayan aileler. " +
-                                            "Dosya adının birebir aynı olması gerekmez; " +
-                                            "ailenin kendisi kalın ve italik hallerine de cevap verir.",
+                                        "Altyazıların istediği ama burada olmayan aileler. Altyazı " +
+                                            "eklenince gömülü fontlar ve Google Fonts ya da Font Squirrel'da " +
+                                            "birebir aynı adla bulunanlar kendiliğinden ekleniyor; burada " +
+                                            "kalanların elle yüklenmesi gerekiyor.",
                                     )
                                 },
                             )
+                        }
+
+                        item {
+                            OutlinedButton(
+                                onClick = viewModel::fetchMissing,
+                                enabled = !searching,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            ) {
+                                if (searching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                else Text("Font arşivlerinde yeniden ara")
+                            }
                         }
 
                         items(current.data.wanted, key = { "wanted-" + it.family }) { wanted ->
@@ -740,6 +758,16 @@ fun AdminFontsScreen(onBack: () -> Unit, viewModel: AdminFontsViewModel = hiltVi
                         }
 
                         item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+                    }
+
+                    notice?.let { message ->
+                        item(key = "fetch-notice") {
+                            Text(
+                                message,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
                     }
 
                     items(current.data.fonts, key = { it.id }) { font ->
@@ -768,3 +796,29 @@ private val LOG_LEVELS = listOf(
     "warning" to "Uyarı",
     "info" to "Bilgi",
 )
+
+/** What became of a just-added subtitle's fonts; a warning when some are missing. */
+@Composable
+private fun FontNoticeCard(message: String, warning: Boolean, onDismiss: () -> Unit) {
+    val colors = if (warning) {
+        CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        )
+    } else {
+        CardDefaults.cardColors()
+    }
+
+    Card(colors = colors, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
+            Icon(
+                if (warning) Icons.Filled.Warning else Icons.Filled.FontDownload,
+                null,
+                modifier = Modifier.padding(top = 2.dp).size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, null) }
+        }
+    }
+}

@@ -140,10 +140,13 @@ class ShortsPlayer(
             // A short loops until it is swiped away. Done here rather than with
             // REPEAT_MODE_ONE, which would be one line and would also switch
             // off preloading of the next video — see the note above.
-            if (state == Player.STATE_ENDED) {
-                exo.seekTo(0)
-                exo.play()
-            }
+            if (state == Player.STATE_ENDED) ended()
+        }
+
+        // With pauseAtEndOfMediaItems the end of any video but the last is a
+        // pause, not STATE_ENDED; this is where those loop or move on.
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) ended()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -269,12 +272,60 @@ class ShortsPlayer(
         }
     }
 
+    /**
+     * Called when the current video reaches its end and [autoAdvance] is on —
+     * the screen scrolls to the next page. Otherwise the video loops.
+     */
+    var onEnded: (() -> Unit)? = null
+
+    /** Whether the end of a video moves on rather than looping. */
+    var autoAdvance: Boolean = false
+
+    /** How many times the current video has looped since it was opened. */
+    var loops: Int = 0
+        private set
+
+    /**
+     * How much of the current video has been seen, for the watch events
+     * (plan C1): every finished loop counts a whole length, plus where the
+     * playhead is now. Read before [playPage] moves on.
+     */
+    fun watchedNow(): Pair<Long, Long> {
+        val duration = exo.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0 } ?: 0L
+        val position = exo.currentPosition.coerceAtLeast(0L)
+        return (loops * duration + position) to duration
+    }
+
+    private fun ended() {
+        val next = onEnded
+        if (autoAdvance && next != null && exo.currentMediaItemIndex < exo.mediaItemCount - 1) {
+            next()
+            return
+        }
+        loops++
+        exo.seekTo(exo.currentMediaItemIndex, 0L)
+        exo.playWhenReady = true
+    }
+
+    /** Playback speed for every video until changed; kept across pages. */
+    fun setSpeed(speed: Float) {
+        exo.setPlaybackSpeed(speed)
+    }
+
+    /** Data saver: caps the picked rendition to 540×960. */
+    fun setDataSaver(on: Boolean) {
+        val builder = exo.trackSelectionParameters.buildUpon()
+        if (on) builder.setMaxVideoSize(DATA_SAVER_W, DATA_SAVER_H) else builder.clearVideoSizeConstraints()
+        exo.trackSelectionParameters = builder.build()
+    }
+
     /** Move to one video and play it. */
     fun playPage(page: Int) {
         if (page !in 0 until exo.mediaItemCount) return
 
         if (exo.currentMediaItemIndex != page) {
             _failure.value = null
+            loops = 0
             exo.seekToDefaultPosition(page)
         }
 
@@ -424,6 +475,8 @@ class ShortsPlayer(
     }
 
     companion object {
+        private const val DATA_SAVER_W = 540
+        private const val DATA_SAVER_H = 960
         private const val USER_AGENT = "Animeh/1.0 (Android)"
 
         private const val MB = 1024L * 1024

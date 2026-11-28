@@ -93,7 +93,17 @@ class SqliteWpdb {
 	public function get_results( $sql, $out = null ): array {
 		$rows = $this->rows( (string) $sql );
 
-		return $rows;
+		// OBJECT (the default) hands back stdClass, ARRAY_A arrays.
+		if ( ARRAY_A === $out ) {
+			return $rows;
+		}
+
+		return array_map(
+			static function ( array $row ): object {
+				return (object) $row;
+			},
+			$rows
+		);
 	}
 
 	public function get_row( $sql, $out = null ) {

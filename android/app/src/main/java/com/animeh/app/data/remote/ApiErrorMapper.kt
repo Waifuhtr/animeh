@@ -5,6 +5,8 @@ import com.animeh.app.core.AppError
 import com.animeh.app.core.AppResult
 import com.animeh.app.core.ClientLog
 import com.animeh.app.data.remote.dto.ApiErrorDto
+import com.animeh.app.core.PendingVerification
+import com.animeh.app.core.VerificationGate
 import kotlinx.serialization.json.Json
 import retrofit2.Response
 import java.io.IOException
@@ -91,6 +93,17 @@ object ApiErrorMapper {
                 permanent = parsed?.data?.permanent ?: true,
                 technical = message,
             ).also { AccountGate.record(it) }
+
+            code == "EMAIL_UNVERIFIED" -> AppError.EmailUnverified(
+                login = parsed?.data?.login.orEmpty(),
+                email = parsed?.data?.email.orEmpty(),
+                retryAfterSeconds = parsed?.data?.retryAfter ?: 60,
+                technical = message,
+            ).also { error ->
+                VerificationGate.require(
+                    PendingVerification(error.login, error.email, error.retryAfterSeconds)
+                )
+            }
 
             status == 401 -> AppError.Unauthorized(message.ifBlank { "401" })
             status == 403 -> AppError.Forbidden(message.ifBlank { "403" })

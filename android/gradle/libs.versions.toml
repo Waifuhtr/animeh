@@ -20,6 +20,7 @@ room = "2.6.1"
 datastore = "1.1.1"
 coil = "2.7.0"
 media3 = "1.5.1"
+camerax = "1.4.1"
 security = "1.1.0-alpha06"
 paging = "3.3.5"
 pagingCompose = "3.3.5"
@@ -98,6 +99,13 @@ media3-effect = { group = "androidx.media3", name = "media3-effect", version.ref
 media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
+
+# AnimehTok in-app camera (plan E1): multi-clip recording, speed, timer.
+camerax-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
+camerax-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+camerax-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
+camerax-video = { group = "androidx.camera", name = "camera-video", version.ref = "camerax" }
+camerax-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
 
 # Text and pictures out of a PDF, for importing a novel. Android's own
 # PdfRenderer only draws pages; it cannot hand back the words.

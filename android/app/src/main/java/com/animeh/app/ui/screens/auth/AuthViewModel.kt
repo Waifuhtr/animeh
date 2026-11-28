@@ -100,7 +100,13 @@ class AuthViewModel @Inject constructor(
 
             when (val result = block()) {
                 is AppResult.Success -> _state.update { it.copy(submitting = false, done = true) }
-                is AppResult.Failure -> _state.update { it.copy(submitting = false, error = result.error) }
+                // The code screen opens over this one and is the answer; a
+                // red line underneath it would only repeat it.
+                is AppResult.Failure -> if (result.error is AppError.EmailUnverified) {
+                    _state.update { it.copy(submitting = false) }
+                } else {
+                    _state.update { it.copy(submitting = false, error = result.error) }
+                }
             }
         }
     }

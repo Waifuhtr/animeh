@@ -21,6 +21,8 @@ import com.animeh.app.data.local.entity.*
  * covers `progress.watchedSeconds` and `works.adult`. Version 3 adds
  * [SnapshotEntity], the generic cache behind the profile, wallet and
  * leaderboard screens opening from their last known state.
+ * Version 5 adds the two AnimehTok tables that are not caches (see
+ * [MIGRATION_4_5]).
  */
 @Database(
     entities = [
@@ -30,8 +32,10 @@ import com.animeh.app.data.local.entity.*
         LibraryEntity::class,
         FontEntity::class,
         SnapshotEntity::class,
+        TokWatchEventEntity::class,
+        TokDraftEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AnimehDatabase : RoomDatabase() {
@@ -41,6 +45,8 @@ abstract class AnimehDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
     abstract fun fontDao(): FontDao
     abstract fun snapshotDao(): SnapshotDao
+    abstract fun tokWatchEventDao(): TokWatchEventDao
+    abstract fun tokDraftDao(): TokDraftDao
 
     companion object {
         const val NAME = "animeh.db"
@@ -55,5 +61,38 @@ abstract class AnimehDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE works ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
             }
         }
+
+        /**
+         * Sürüm 5: AnimehTok'un iki yerel tablosu — gönderilmemiş izleme
+         * olayları (`tok_watch_events`) ve taslaklar (`tok_drafts`). İkisi de
+         * önbellek değil, yıkıcı geri dönüşe bırakılamaz. İfadeler Room'un
+         * ürettiğiyle birebir aynı olmalı (TokDatabaseMigrationTest).
+         */
+        val MIGRATION_4_5_STATEMENTS = listOf(
+            "CREATE TABLE IF NOT EXISTS `tok_watch_events` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `shortId` INTEGER NOT NULL, " +
+                "`watchedMs` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, " +
+                "`loops` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+            "CREATE INDEX IF NOT EXISTS `index_tok_watch_events_createdAt` " +
+                "ON `tok_watch_events` (`createdAt`)",
+            "CREATE TABLE IF NOT EXISTS `tok_drafts` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sourceUri` TEXT NOT NULL, " +
+                "`description` TEXT NOT NULL, `trimStartMs` INTEGER NOT NULL, " +
+                "`trimEndMs` INTEGER NOT NULL, `privacy` TEXT NOT NULL, " +
+                "`allowComments` INTEGER NOT NULL, `allowStitch` INTEGER NOT NULL, " +
+                "`allowDownload` INTEGER NOT NULL, `editsJson` TEXT NOT NULL, " +
+                "`publishAt` INTEGER, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)",
+            "CREATE INDEX IF NOT EXISTS `index_tok_drafts_updatedAt` ON `tok_drafts` (`updatedAt`)",
+        )
+
+        val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                MIGRATION_4_5_STATEMENTS.forEach { db.execSQL(it) }
+            }
+        }
+
+        /** DatabaseModule'ün eklediği bütün elle yazılmış geçişler. */
+        val ALL_MIGRATIONS: Array<androidx.room.migration.Migration>
+            get() = arrayOf(MIGRATION_3_4, MIGRATION_4_5)
     }
 }

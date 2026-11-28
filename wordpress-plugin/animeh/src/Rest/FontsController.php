@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 namespace Animeh\Rest;
 
 use Animeh\Storage\FontRepository;
+use Animeh\Storage\SubtitleFonts;
 use Animeh\Storage\WantedFonts;
 use Animeh\Support\FontFile;
 use WP_Error;
@@ -106,6 +107,16 @@ final class FontsController {
 
 		register_rest_route(
 			self::NAMESPACE,
+			'/fonts/wanted/fetch',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'fetch_wanted' ),
+				'permission_callback' => array( Permissions::class, 'require_manage' ),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
 			'/fonts/(?P<id>\d+)',
 			array(
 				'methods'             => WP_REST_Server::DELETABLE,
@@ -173,6 +184,23 @@ final class FontsController {
 		WantedFonts::forget( (string) $request->get_param( 'family' ) );
 
 		return new WP_REST_Response( array( 'wanted' => WantedFonts::all() ) );
+	}
+
+	/**
+	 * Look every missing family up on Google Fonts and store what is there.
+	 */
+	public function fetch_wanted(): WP_REST_Response {
+		$result = SubtitleFonts::fetch_wanted( get_current_user_id() );
+
+		return new WP_REST_Response(
+			array(
+				'fetched' => $result['fetched'],
+				'missing' => $result['missing'],
+				'failed'  => $result['failed'],
+				'fonts'   => FontRepository::all(),
+				'wanted'  => WantedFonts::all(),
+			)
+		);
 	}
 
 	/**

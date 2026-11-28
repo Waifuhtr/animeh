@@ -74,12 +74,17 @@ class MainActivity : ComponentActivity() {
 
     private var onNewWorkId: ((Long) -> Unit)? = null
 
+    /** An AnimehTok video slug from a /tok/ link, until the graph opens it. */
+    private var pendingShortSlug: String? = null
+    private var onNewShortSlug: ((String) -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         pendingRoomCode = roomCodeFrom(intent)
         pendingWorkId = workIdFrom(intent)
+        pendingShortSlug = shortSlugFrom(intent)
 
         emojiRepository.refresh()
 
@@ -102,6 +107,10 @@ class MainActivity : ComponentActivity() {
                 // NavHost means there is no route that can be reached around
                 // it — including one restored from the back stack.
                 val ban by AccountGate.ban.collectAsStateWithLifecycle()
+
+                // An account waiting for its emailed code: as above, nothing
+                // else would be answered for it, so nothing else is drawn.
+                val verification by com.animeh.app.core.VerificationGate.pending.collectAsStateWithLifecycle()
                 val scope = rememberCoroutineScope()
 
                 // A room code from an invite link or a notification tap.
@@ -113,12 +122,17 @@ class MainActivity : ComponentActivity() {
                 // The anime a "new episode" notification was about.
                 var workId by remember { mutableStateOf(pendingWorkId) }
 
+                // An AnimehTok video from a /tok/ link.
+                var shortSlug by remember { mutableStateOf(pendingShortSlug) }
+
                 DisposableEffect(Unit) {
                     onNewRoomCode = { code -> roomCode = code }
                     onNewWorkId = { id -> workId = id }
+                    onNewShortSlug = { slug -> shortSlug = slug }
                     onDispose {
                         onNewRoomCode = null
                         onNewWorkId = null
+                        onNewShortSlug = null
                     }
                 }
 
@@ -138,6 +152,8 @@ class MainActivity : ComponentActivity() {
                         ban = current,
                         onSignOut = { scope.launch { authRepository.logout() } },
                     )
+                } else if (verification != null) {
+                    com.animeh.app.ui.screens.auth.EmailVerifyScreen(pending = verification!!)
                 } else {
                     // The launch screen sits *over* the app rather than
                     // before it: everything underneath composes and loads the
@@ -152,6 +168,8 @@ class MainActivity : ComponentActivity() {
                             onRoomHandled = { roomCode = null },
                             workId = workId,
                             onWorkHandled = { workId = null },
+                            shortSlug = shortSlug,
+                            onShortHandled = { shortSlug = null },
                         )
 
                         // The introduction, once, after the launch screen.
@@ -217,6 +235,17 @@ class MainActivity : ComponentActivity() {
             pendingWorkId = id
             onNewWorkId?.invoke(id)
         }
+
+        shortSlugFrom(intent)?.let { slug ->
+            pendingShortSlug = slug
+            onNewShortSlug?.invoke(slug)
+        }
+    }
+
+    /** The video slug in `animeh://tok/{slug}` or `https://site/tok/{slug}`. */
+    private fun shortSlugFrom(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        return com.animeh.app.ui.screens.shorts.feed.parseShortLink(data, BuildConfig.LINK_HOST)
     }
 
     /**

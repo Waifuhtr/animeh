@@ -88,6 +88,13 @@ final class Auth {
 			return $result;
 		}
 
+		// No token is issued before verification, but one issued before an
+		// address change still works — and "must verify to sign in" has to
+		// hold for those too.
+		if ( ! self::is_auth_route() && \Animeh\Storage\EmailVerification::is_pending( $user_id ) ) {
+			return self::unverified_error( $user_id );
+		}
+
 		$ban = ( new \Animeh\Storage\ModerationRepository() )->active_ban( $user_id );
 		if ( null === $ban ) {
 			return $result;
@@ -116,6 +123,43 @@ final class Auth {
 				'permanent'  => null === $expires,
 			)
 		);
+	}
+
+	/**
+	 * The refusal an account that has not confirmed its address gets.
+	 *
+	 * Carries the login and a masked address so the app can go straight to
+	 * the code screen without asking for either again.
+	 *
+	 * @param int $user_id Account.
+	 */
+	public static function unverified_error( int $user_id ): \WP_Error {
+		$user = get_userdata( $user_id );
+
+		return new \WP_Error(
+			'EMAIL_UNVERIFIED',
+			__( 'E-posta adresini doğrulaman gerekiyor. Sana gönderdiğimiz kodu gir.', 'animeh' ),
+			array(
+				'status'      => 403,
+				'login'       => $user instanceof \WP_User ? (string) $user->user_login : '',
+				'email'       => $user instanceof \WP_User ? \Animeh\Support\EmailCode::mask( (string) $user->user_email ) : '',
+				'retry_after' => \Animeh\Storage\EmailVerification::retry_after( $user_id ),
+			)
+		);
+	}
+
+	/**
+	 * Whether this is one of the sign-in routes, which a pending account
+	 * still needs (to verify, to resend, to sign out).
+	 */
+	private static function is_auth_route(): bool {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended
+		$route = isset( $_GET['rest_route'] )
+			? (string) wp_unslash( $_GET['rest_route'] )
+			: (string) ( isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : '' );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		return str_contains( $route, FontsController::NAMESPACE . '/auth/' );
 	}
 
 	/**

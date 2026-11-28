@@ -268,7 +268,9 @@ adıyla** eşleştirilir (`src/fonts/sfnt.ts`): `DejaVuSans.ttf` dosyasının ai
 
 - **Gömülü font, backend fontunu ezer.** Sürümün kendi yüzü, benzer isimli bir
   ikameden her zaman doğrudur.
-- **Varsayılan genel font çözücü yoktur.** Rastgele bir siteden font çekmek hem
+- **Oynatıcıda genel font çözücü yoktur.** (Sunucu, altyazı eklenirken
+  yalnızca Google Fonts ve Font Squirrel'dan birebir ad eşleşmesiyle indirir —
+  bkz. docs/02 "Altyazı eklendiği anda fontlar".) Rastgele bir siteden font çekmek hem
   lisans riski hem de daha kötüsü: yanlış ama *mevcut* bir font, eksik olandan
   çok daha zor fark edilir. Brief'in 14. maddesinin kuralı.
 

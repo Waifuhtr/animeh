@@ -55,6 +55,24 @@ tanımlayabilirsin.
 
 == Changelog ==
 
+= 0.7.0 =
+* AnimehTok TikTok güncellemesi: `ShortsSchema` v4 (20 tablo) ve `ShortsFeedSchema` v1 (izleme olayları, etiket ilgisi, İlgilenmiyorum, anahtar kelime filtreleri).
+* Kişiselleştirilmiş akış: `POST /shorts/events` toplu izleme olayları (≤ 50), `ShortsFeedRanker` (giriş yapmış kullanıcılarda 10 dk transient önbellekli), `tab=friends` (karşılıklı takip + boşsa öneriler), `GET /shorts/explore` (10 dk transient), `POST /shorts/{id}/not-interested`, `/me/shorts/keyword-filters`, `/me/shorts/feed/reset` ve `/me/shorts/history`.
+* Gizlilik, güvenlik ve moderasyon: video başına `everyone`/`friends`/`self` görünürlük ve yorum/indirme/Stitch izin anahtarları (`animeh_comments_off`, `animeh_download_off`, `STITCH_OFF`), filigransız imzalı indirme (`GET /shorts/{id}/download`), iki yönlü engelleme (`BLOCKED`), video/yorum şikâyetleri ve hedef önizlemeli moderasyon kuyruğu (`/admin/shorts/reports`, `resolve`).
+* Profil kütüphanesi ve yorumlar: repost, profilde sabitleme (≤ 3, `PIN_LIMIT`), koleksiyonlar (`?short_id=` ile `contains`), oynatma listeleri, `liked_public` ve karşılıklı `profile_views` ayarları; yorum sabitleme (yalnız video sahibi), özel beğenmeme, yaratıcı beğenisi ve `@bahsetme` önerileri (`/shorts/users/suggest`).
+* Stüdyo, planlı yayın ve derin bağlantı: `publish_at` planlı yayın (10 dk–30 gün, `BAD_SCHEDULE`, 10 dk WP-Cron `animeh_tok_publish_due`), ses yeniden kullanımı (`sound_id`, `SOUND_OFF`), Stitch (`stitch_of`, `stitch_source`), `GET /shorts/by-slug/{slug}` ve Entegrasyonlar'dan site köküne (`tok/`) kopyalanan statik `tok-ghost` sayfası.
+* Bildirim kuyruğu ve gelen kutusu: `NotificationQueue` (`animeh_short_notify_queue`, yanıt sonrası + dakikalık WP-Cron `animeh_notify_drain`, istek içinde Firebase HTTP çağrısı yok) ve `GET /me/shorts/notifications?kind=all|likes|comments|mentions|followers`.
+
+= 0.6.9 =
+* E-posta doğrulaması: uygulamadan açılan yeni hesaplara 6 haneli kod gönderiliyor (30 dk geçerli, kod başına 5 deneme, 60 sn bekleme, saatte en çok 5 gönderim). Doğrulamayan hesap giriş yapamaz; 7 gün içinde doğrulanmayanlar günlük temizlikte silinir. Yöneticiler ve moderatörler muaf; bu sürümden önce açılmış hesaplar doğrulanmış sayılır. E-posta değişince yeni adres de doğrulanır. Yeni uçlar: `POST /auth/verify-email`, `POST /auth/verify-email/resend`. Ayarlar > Entegrasyonlar'da aç/kapa, gönderen adres ve "kendime test e-postası gönder".
+* E-posta gönderimi: sunucuda PHP mail() kapalıysa (canlı sunucuda kapalı) e-postalar yerel posta sunucusuna (localhost:25) veriliyor. Bu düzeltmeden önce şifre sıfırlama e-postaları da hiç gitmiyordu. Varsayılan gönderen `noreply@<site>`.
+* AnimehTok: sesin sahibi sesini yeniden adlandırabiliyor (`POST /shorts/sounds/{id}/rename`). Ses kapakları siyahsa sesi kullanan diğer videoların kapaklarından aydınlık olanı seçiliyor (seçim saklanıyor, parlaklık ölçümü bir ay önbellekte).
+
+= 0.6.8 =
+* Altyazı fontları otomatik: ASS/SSA altyazı bölüme eklendiği anda taranıyor. Altyazının [Fonts] bölümüne gömülü fontlar çözülüp kütüphaneye ekleniyor; eksik aileler önce Google Fonts'ta (github.com/google/fonts), sonra Font Squirrel'da birebir aynı adla aranıp indiriliyor (yalnızca dağıtımı serbest lisanslı kaynaklar; benzer görünen başka bir font asla yerine konmuyor). Bulunamayanlar hemen "İstenen fontlar" listesine düşüyor ve kaydetme yanıtında `fonts` raporu olarak dönüyor.
+* `POST /fonts/wanted/fetch`: eksik listesindeki her aileyi iki arşivde yeniden arar. Fontlar ekranında "yeniden ara" düğmesi.
+* Kapatmak için: `add_filter( 'animeh_font_autofetch', '__return_false' );`
+
 = 0.6.7 =
 * Güvenlik: `/chapters/{id}/pages` taslak bölümleri ve taslak eserlerin bölümlerini artık yalnızca moderatörlere açıyor; diğerleri 404 alıyor.
 * Güvenlik: AnimehTok yüklemesinde içerik türü sunucuda uzantıdan belirleniyor (istemcinin gönderdiği yok sayılıyor); yükleme bitince kovadaki gerçek boyut okunuyor, 300 MB'ı aşan dosya siliniyor; hesap başına günde 20 video / 40 yükleme oturumu sınırı (yöneticiler hariç).

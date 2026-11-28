@@ -38,13 +38,34 @@ data class ShortDto(
     @SerialName("like_count") val likeCount: Long = 0,
     @SerialName("comment_count") val commentCount: Long = 0,
     @SerialName("save_count") val saveCount: Long = 0,
+    @SerialName("repost_count") val repostCount: Long = 0,
     @Serializable(with = LenientBoolean::class) val liked: Boolean = false,
     @Serializable(with = LenientBoolean::class) val saved: Boolean = false,
+    @Serializable(with = LenientBoolean::class) val reposted: Boolean = false, // SÖZLEŞME BEKLİYOR (B3)
+    @Serializable(with = LenientBoolean::class) val pinned: Boolean = false,
+    @SerialName("pinned_at") val pinnedAt: String? = null,
+    /** Raw server privacy string; normalise on the client with `DraftMapper.normalisePrivacy`. */
+    val privacy: String = "everyone",
+    @SerialName("allow_comments") @Serializable(with = LenientBoolean::class) val allowComments: Boolean = true,
+    @SerialName("allow_stitch") @Serializable(with = LenientBoolean::class) val allowStitch: Boolean = true,
+    @SerialName("allow_download") @Serializable(with = LenientBoolean::class) val allowDownload: Boolean = true,
+    @SerialName("cover_text") val coverText: String = "",
+    @SerialName("stitch_of") val stitchOf: Long = 0,
+    /** The video this one stitched from; null when it is not a stitch or the source is gone. */
+    @SerialName("stitch_source") val stitchSource: ShortStitchSourceDto? = null,
+    @SerialName("publish_at") val publishAt: String = "",
     @SerialName("created_at") val createdAt: String = "",
     val creator: ShortCreatorDto = ShortCreatorDto(),
     @Serializable(with = LenientBoolean::class) val following: Boolean = false,
     @SerialName("is_mine") @Serializable(with = LenientBoolean::class) val isMine: Boolean = false,
     val sound: ShortSoundDto? = null,
+)
+
+@Serializable
+data class ShortStitchSourceDto(
+    val id: Long = 0,
+    val slug: String = "",
+    val creator: ShortCreatorDto = ShortCreatorDto(),
 )
 
 @Serializable
@@ -57,6 +78,8 @@ data class ShortCreatorDto(
     val bio: String = "",
     /** One link under it. Empty unless the server kept it: http and https only. */
     val link: String = "",
+    @SerialName("liked_public") @Serializable(with = LenientBoolean::class) val likedPublic: Boolean = true,
+    @SerialName("profile_views") @Serializable(with = LenientBoolean::class) val profileViews: Boolean = true,
 )
 
 /**
@@ -67,7 +90,7 @@ data class ShortCreatorDto(
  */
 @Serializable
 data class ShortNotificationDto(
-    /** `follow`, `like` or `comment`. See `ShortsRepository.NOTE_*`. */
+    /** `follow`, `like`, `comment`, `mention`, `repost`, `comment_reply`, `comment_like`, `pin`, `scheduled_live`. */
     val kind: String = "",
     val actor: ShortCreatorDto = ShortCreatorDto(),
     @SerialName("short_id") val shortId: Long = 0,
@@ -87,6 +110,8 @@ data class ShortNotificationListDto(
 data class ShortProfileRequest(
     val bio: String = "",
     val link: String = "",
+    @SerialName("liked_public") val likedPublic: Boolean? = null,
+    @SerialName("profile_views") val profileViews: Boolean? = null,
 )
 
 /**
@@ -104,7 +129,17 @@ data class ShortSoundDto(
     @SerialName("use_count") val useCount: Long = 0,
     @SerialName("origin_id") val originId: Long = 0,
     @SerialName("cover_url") val coverUrl: String = "",
+    /** The signed-in account made this sound (its first video is theirs). */
+    @SerialName("is_mine") @Serializable(with = LenientBoolean::class) val isMine: Boolean = false,
+    /** Sent only on the sound page: whether this account may rename it. */
+    @SerialName("can_rename") @Serializable(with = LenientBoolean::class) val canRename: Boolean = false,
 )
+
+@Serializable
+data class RenameSoundRequest(val title: String)
+
+@Serializable
+data class ShortSoundEnvelopeDto(val sound: ShortSoundDto = ShortSoundDto())
 
 @Serializable
 data class ShortFeedDto(
@@ -121,6 +156,11 @@ data class ShortCommentDto(
     @SerialName("like_count") val likeCount: Long = 0,
     @SerialName("reply_count") val replyCount: Long = 0,
     @Serializable(with = LenientBoolean::class) val liked: Boolean = false,
+    @Serializable(with = LenientBoolean::class) val pinned: Boolean = false,
+    /** Only ever the viewer's own; no count is shown. */
+    @Serializable(with = LenientBoolean::class) val disliked: Boolean = false,
+    @SerialName("creator_liked") @Serializable(with = LenientBoolean::class) val creatorLiked: Boolean = false,
+    @SerialName("is_creator") @Serializable(with = LenientBoolean::class) val isCreator: Boolean = false,
     @SerialName("is_mine") @Serializable(with = LenientBoolean::class) val isMine: Boolean = false,
     @SerialName("created_at") val createdAt: String = "",
     val author: ShortCreatorDto = ShortCreatorDto(),
@@ -130,6 +170,7 @@ data class ShortCommentDto(
 data class ShortCommentListDto(
     val items: List<ShortCommentDto> = emptyList(),
     val total: Long = 0,
+    @SerialName("comments_enabled") @Serializable(with = LenientBoolean::class) val commentsEnabled: Boolean = true,
 )
 
 @Serializable
@@ -193,11 +234,20 @@ data class ShortStatsEnvelopeDto(
 data class ShortListDto(val items: List<ShortDto> = emptyList())
 
 @Serializable
+data class ShortPageDto(
+    val items: List<ShortDto> = emptyList(),
+    @SerialName("has_more") @Serializable(with = LenientBoolean::class) val hasMore: Boolean = false,
+)
+
+@Serializable
 data class ShortSearchDto(
     val videos: List<ShortDto> = emptyList(),
     val tags: List<ShortTagDto> = emptyList(),
     val sounds: List<ShortSoundDto> = emptyList(),
     val creators: List<ShortCreatorResultDto> = emptyList(),
+    // SÖZLEŞME BEKLİYOR (A6): type=top|videos|users|sounds|tags + offset sayfalama
+    val type: String = "top",
+    @SerialName("has_more") @Serializable(with = LenientBoolean::class) val hasMore: Boolean = false,
 )
 
 @Serializable
@@ -210,6 +260,263 @@ data class ShortCreatorResultDto(
 data class ShortFollowDto(
     @Serializable(with = LenientBoolean::class) val following: Boolean = false,
     val stats: ShortStatsDto = ShortStatsDto(),
+)
+
+/* ── B6: Şikâyet ve moderasyon kuyruğu (sözleşme: 2026-11-27-tok-api-sozlesme-kutuphane.md) ── */
+
+@Serializable
+data class ShortReportRequest(
+    val reason: String,
+    val note: String = "",
+)
+
+@Serializable
+data class ShortReportSubmitDto(
+    val id: Long = 0,
+    @SerialName("target_kind") val targetKind: String = "",
+    @SerialName("target_id") val targetId: Long = 0,
+    val reason: String = "",
+    val note: String = "",
+    val status: String = "open",
+    @Serializable(with = LenientBoolean::class) val created: Boolean = false,
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class ShortReportTargetDto(
+    val id: Long = 0,
+    val slug: String = "",
+    @SerialName("cover_url") val coverUrl: String = "",
+    val description: String = "",
+    @SerialName("creator_name") val creatorName: String = "",
+    @SerialName("short_id") val shortId: Long = 0,
+    val body: String = "",
+    @SerialName("author_name") val authorName: String = "",
+)
+
+@Serializable
+data class ShortReportItemDto(
+    val id: Long = 0,
+    @SerialName("reporter_id") val reporterId: Long = 0,
+    val reporter: ShortCreatorDto = ShortCreatorDto(),
+    @SerialName("target_kind") val targetKind: String = "",
+    @SerialName("target_id") val targetId: Long = 0,
+    val target: ShortReportTargetDto? = null,
+    val reason: String = "",
+    val note: String = "",
+    val status: String = "open",
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class AdminShortReportListDto(
+    val items: List<ShortReportItemDto> = emptyList(),
+    val total: Int = 0,
+    @SerialName("has_more") @Serializable(with = LenientBoolean::class) val hasMore: Boolean = false,
+)
+
+@Serializable
+data class ShortReportResolveRequest(
+    val action: String,
+)
+
+@Serializable
+data class ShortReportResolveDto(
+    @Serializable(with = LenientBoolean::class) val ok: Boolean = false,
+    val action: String = "",
+    val status: String = "",
+    @SerialName("target_kind") val targetKind: String = "",
+    @SerialName("target_id") val targetId: Long = 0,
+    @SerialName("closed_count") val closedCount: Int = 0,
+)
+
+/* ── B7: Profil kütüphanesi (sözleşme: 2026-11-27-tok-api-sozlesme-kutuphane.md) ── */
+
+@Serializable
+data class ShortLikedPageDto(
+    val items: List<ShortDto> = emptyList(),
+    @SerialName("is_public") @Serializable(with = LenientBoolean::class) val isPublic: Boolean = false,
+    @SerialName("has_more") @Serializable(with = LenientBoolean::class) val hasMore: Boolean = false,
+)
+
+@Serializable
+data class ShortPinDto(
+    @Serializable(with = LenientBoolean::class) val pinned: Boolean = false,
+    @SerialName("pinned_at") val pinnedAt: String? = null,
+    @SerialName("pinned_count") val pinnedCount: Int = 0,
+)
+
+@Serializable
+data class ShortCollectionDto(
+    val id: Long = 0,
+    @SerialName("user_id") val userId: Long = 0,
+    val name: String = "",
+    @SerialName("is_public") @Serializable(with = LenientBoolean::class) val isPublic: Boolean = false,
+    @SerialName("item_count") val itemCount: Int = 0,
+    @Serializable(with = LenientBoolean::class) val contains: Boolean = false,
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class ShortCollectionListDto(
+    val items: List<ShortCollectionDto> = emptyList(),
+)
+
+@Serializable
+data class ShortCollectionCreateRequest(
+    val name: String,
+    @SerialName("is_public") val isPublic: Boolean = false,
+)
+
+@Serializable
+data class ShortCollectionUpdateRequest(
+    val name: String? = null,
+    @SerialName("is_public") val isPublic: Boolean? = null,
+)
+
+@Serializable
+data class ShortCollectionItemMutationDto(
+    @Serializable(with = LenientBoolean::class) val ok: Boolean = false,
+    @SerialName("collection_id") val collectionId: Long = 0,
+    @SerialName("short_id") val shortId: Long = 0,
+    @SerialName("item_count") val itemCount: Int = 0,
+)
+
+@Serializable
+data class ShortCollectionPageDto(
+    val collection: ShortCollectionDto = ShortCollectionDto(),
+    val items: List<ShortDto> = emptyList(),
+    @SerialName("has_more") @Serializable(with = LenientBoolean::class) val hasMore: Boolean = false,
+)
+
+@Serializable
+data class ShortPlaylistDto(
+    val id: Long = 0,
+    @SerialName("user_id") val userId: Long = 0,
+    val name: String = "",
+    @SerialName("item_count") val itemCount: Int = 0,
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class ShortPlaylistListDto(
+    val items: List<ShortPlaylistDto> = emptyList(),
+)
+
+@Serializable
+data class ShortPlaylistCreateRequest(
+    val name: String,
+)
+
+@Serializable
+data class ShortPlaylistItemRequest(
+    @SerialName("short_id") val shortId: Long,
+    val position: Int? = null,
+)
+
+@Serializable
+data class ShortPlaylistItemMutationDto(
+    @Serializable(with = LenientBoolean::class) val ok: Boolean = false,
+    @SerialName("playlist_id") val playlistId: Long = 0,
+    @SerialName("short_id") val shortId: Long = 0,
+    val position: Int = 0,
+    @SerialName("item_count") val itemCount: Int = 0,
+)
+
+@Serializable
+data class ShortPlaylistPageDto(
+    val playlist: ShortPlaylistDto = ShortPlaylistDto(),
+    val items: List<ShortDto> = emptyList(),
+    @SerialName("has_more") @Serializable(with = LenientBoolean::class) val hasMore: Boolean = false,
+)
+
+@Serializable
+data class ShortProfileViewRecordDto(
+    @Serializable(with = LenientBoolean::class) val recorded: Boolean = false,
+    val day: String = "",
+)
+
+@Serializable
+data class ShortProfileViewItemDto(
+    val viewer: ShortCreatorDto = ShortCreatorDto(),
+    val day: String = "",
+)
+
+@Serializable
+data class ShortProfileViewsDto(
+    @Serializable(with = LenientBoolean::class) val enabled: Boolean = false,
+    val items: List<ShortProfileViewItemDto> = emptyList(),
+    @SerialName("has_more") @Serializable(with = LenientBoolean::class) val hasMore: Boolean = false,
+)
+
+/* ── SÖZLEŞME BEKLİYOR: A6 / B4 / B5 / B8 / C1 / C2 DTO'ları ────────── */
+
+// SÖZLEŞME BEKLİYOR (A6): GET /shorts/explore
+@Serializable
+data class ShortExploreTagDto(
+    val tag: String = "",
+    val items: List<ShortDto> = emptyList(),
+)
+
+// SÖZLEŞME BEKLİYOR (A6): GET /shorts/explore
+@Serializable
+data class ShortExploreDto(
+    val tags: List<ShortExploreTagDto> = emptyList(),
+    val items: List<ShortDto> = emptyList(),
+)
+
+// SÖZLEŞME BEKLİYOR (B4): GET /shorts/{id}/download
+@Serializable
+data class ShortDownloadDto(
+    val url: String = "",
+    @SerialName("expires_at") val expiresAt: String = "",
+)
+
+// SÖZLEŞME BEKLİYOR (B5): GET /me/shorts/blocked
+@Serializable
+data class ShortBlockedListDto(
+    val items: List<ShortCreatorDto> = emptyList(),
+)
+
+// SÖZLEŞME BEKLİYOR (B8): GET /shorts/users/suggest?q=
+@Serializable
+data class ShortUserSuggestListDto(
+    val items: List<ShortCreatorDto> = emptyList(),
+)
+
+// SÖZLEŞME BEKLİYOR (C1): POST /shorts/events
+@Serializable
+data class ShortWatchEventItemRequest(
+    @SerialName("short_id") val shortId: Long,
+    @SerialName("watched_ms") val watchedMs: Long,
+    @SerialName("duration_ms") val durationMs: Long,
+    val loops: Int,
+)
+
+// SÖZLEŞME BEKLİYOR (C1): POST /shorts/events
+@Serializable
+data class ShortWatchEventsRequest(
+    val events: List<ShortWatchEventItemRequest>,
+)
+
+// SÖZLEŞME BEKLİYOR (C2): GET|POST /me/shorts/keyword-filters
+@Serializable
+data class ShortKeywordFilterDto(
+    val id: Long = 0,
+    val keyword: String = "",
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+// SÖZLEŞME BEKLİYOR (C2): GET /me/shorts/keyword-filters
+@Serializable
+data class ShortKeywordFilterListDto(
+    val items: List<ShortKeywordFilterDto> = emptyList(),
+)
+
+// SÖZLEŞME BEKLİYOR (C2): POST /me/shorts/keyword-filters
+@Serializable
+data class ShortKeywordFilterRequest(
+    val keyword: String,
 )
 
 /* ── Requests ────────────────────────────────────────────────────────── */
@@ -259,6 +566,13 @@ data class ShortUploadCompleteRequest(
     @SerialName("sound_id") val soundId: Long = 0,
     val adult: Boolean = false,
     @SerialName("fit_mode") val fitMode: String = "original",
+    val privacy: String = "everyone",
+    @SerialName("allow_comments") val allowComments: Boolean = true,
+    @SerialName("allow_stitch") val allowStitch: Boolean = true,
+    @SerialName("allow_download") val allowDownload: Boolean = true,
+    @SerialName("cover_text") val coverText: String = "",
+    @SerialName("publish_at") val publishAt: String? = null,
+    @SerialName("stitch_of") val stitchOf: Long = 0,
 )
 
 @Serializable
@@ -268,7 +582,17 @@ data class ShortCommentRequest(
 )
 
 @Serializable
-data class ShortUpdateRequest(val description: String)
+data class ShortUpdateRequest(
+    val description: String? = null,
+    val privacy: String? = null,
+    @SerialName("allow_comments") val allowComments: Boolean? = null,
+    @SerialName("allow_stitch") val allowStitch: Boolean? = null,
+    @SerialName("allow_download") val allowDownload: Boolean? = null,
+    @SerialName("cover_text") val coverText: String? = null,
+    @SerialName("publish_at") val publishAt: String? = null,
+    @SerialName("sound_id") val soundId: Long? = null,
+    @SerialName("stitch_of") val stitchOf: Long? = null,
+)
 
 /**
  * Every video, for a moderator.

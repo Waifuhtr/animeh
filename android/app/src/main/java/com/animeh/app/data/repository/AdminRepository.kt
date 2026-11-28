@@ -306,8 +306,9 @@ class AdminRepository @Inject constructor(
     suspend fun sources(episodeId: Long): AppResult<List<AdminSourceDto>> =
         ApiErrorMapper.call({ it.items }) { api.sources(episodeId) }
 
-    suspend fun saveSource(episodeId: Long, request: AdminSourceRequest): AppResult<Unit> =
-        ApiErrorMapper.call({ Unit }) { api.createSource(episodeId, request) }
+    /** Attach a source; for a subtitle, what became of the fonts it needs. */
+    suspend fun saveSource(episodeId: Long, request: AdminSourceRequest): AppResult<SubtitleFontReportDto?> =
+        ApiErrorMapper.call({ it.fonts }) { api.createSource(episodeId, request) }
 
     suspend fun deleteSource(id: Long): AppResult<Unit> =
         ApiErrorMapper.call({ Unit }) { api.deleteSource(id) }
@@ -445,6 +446,10 @@ class AdminRepository @Inject constructor(
 
     suspend fun deleteFont(id: Long): AppResult<Unit> =
         ApiErrorMapper.call({ Unit }) { api.deleteFont(id) }
+
+    /** Look every missing family up on Google Fonts and Font Squirrel. */
+    suspend fun fetchWantedFonts(): AppResult<FontFetchResultDto> =
+        ApiErrorMapper.call({ it }) { api.fetchWantedFonts() }
 
     suspend fun testStorage(): AppResult<StorageTestResultDto> =
         ApiErrorMapper.call({ it.result }) { api.testStorage() }

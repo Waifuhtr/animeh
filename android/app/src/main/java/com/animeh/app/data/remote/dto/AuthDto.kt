@@ -21,6 +21,8 @@ data class UserDto(
     val email: String = "",
     val avatar: String = "",
     val roles: List<String> = emptyList(),
+    /** False only while a changed or new address waits for its code. */
+    @SerialName("email_verified") @Serializable(with = LenientBoolean::class) val emailVerified: Boolean = true,
     /**
      * Draws the admin tab and nothing else.
      *
@@ -134,6 +136,49 @@ data class RegisterRequest(
     val device: String = "",
 )
 
+/**
+ * What `/auth/register` answers.
+ *
+ * Either a session (verification off, or an exempt account) or the
+ * verification fields, never both — one class because the endpoint is one.
+ */
+@Serializable
+data class RegisterResultDto(
+    @SerialName("access_token") val accessToken: String = "",
+    @SerialName("refresh_token") val refreshToken: String = "",
+    @SerialName("token_type") val tokenType: String = "Bearer",
+    @SerialName("expires_in") val expiresIn: Long = 0,
+    @SerialName("refresh_expires_in") val refreshExpiresIn: Long = 0,
+    val user: UserDto = UserDto(),
+    @SerialName("verification_required") @Serializable(with = LenientBoolean::class) val verificationRequired: Boolean = false,
+    val login: String = "",
+    val email: String = "",
+    @Serializable(with = LenientBoolean::class) val sent: Boolean = false,
+    @SerialName("retry_after") val retryAfter: Int = 0,
+) {
+    fun session(): SessionDto = SessionDto(accessToken, refreshToken, tokenType, expiresIn, refreshExpiresIn, user)
+}
+
+/** What `/auth/verify-email/resend` answers. */
+@Serializable
+data class VerificationDto(
+    @SerialName("verification_required") @Serializable(with = LenientBoolean::class) val verificationRequired: Boolean = false,
+    val login: String = "",
+    val email: String = "",
+    @Serializable(with = LenientBoolean::class) val sent: Boolean = false,
+    @SerialName("retry_after") val retryAfter: Int = 0,
+)
+
+@Serializable
+data class VerifyEmailRequest(
+    val login: String,
+    val code: String,
+    val device: String = "",
+)
+
+@Serializable
+data class ResendCodeRequest(val login: String)
+
 @Serializable
 data class RefreshRequest(
     @SerialName("refresh_token") val refreshToken: String,
@@ -187,6 +232,11 @@ data class ApiErrorDataDto(
     /** Set on an ACCOUNT_BANNED refusal: when it lifts, or empty if never. */
     @SerialName("expires_at") val expiresAt: String = "",
     @Serializable(with = LenientBoolean::class) val permanent: Boolean = false,
+    /** Set on an EMAIL_UNVERIFIED refusal: the account and its masked address. */
+    val login: String = "",
+    val email: String = "",
+    /** Set on a wrong verification code. */
+    @SerialName("attempts_left") val attemptsLeft: Int = -1,
 )
 
 /**

@@ -4,6 +4,8 @@ import android.os.Build
 import com.animeh.app.core.AppError
 import com.animeh.app.core.AccountGate
 import com.animeh.app.core.AppResult
+import com.animeh.app.core.PendingVerification
+import com.animeh.app.core.VerificationGate
 import com.animeh.app.data.local.LocalAccountData
 import com.animeh.app.data.local.SnapshotCache
 import com.animeh.app.data.prefs.AuthState
@@ -74,12 +76,60 @@ class AuthRepository @Inject constructor(
             publicApi.register(RegisterRequest(username.trim(), email.trim(), password, deviceLabel()))
         }
 
-        if (result is AppResult.Success) startSession(result.data)
-
         return when (result) {
-            is AppResult.Success -> AppResult.Success(result.data.user)
+            is AppResult.Success -> {
+                val body = result.data
+                if (body.verificationRequired) {
+                    // The account exists but cannot be signed in to yet; the
+                    // code screen takes over from here.
+                    VerificationGate.require(
+                        PendingVerification(
+                            login = body.login.ifBlank { username.trim() },
+                            email = body.email,
+                            retryAfterSeconds = body.retryAfter,
+                        )
+                    )
+                    AppResult.Success(UserDto())
+                } else {
+                    startSession(body.session())
+                    AppResult.Success(body.user)
+                }
+            }
             is AppResult.Failure -> result
         }
+    }
+
+    /**
+     * Confirm the address with the emailed code; signs in on success.
+     */
+    suspend fun verifyEmail(login: String, code: String): AppResult<UserDto> {
+        val result = ApiErrorMapper.call({ it }) {
+            publicApi.verifyEmail(VerifyEmailRequest(login, code.filter(Char::isDigit), deviceLabel()))
+        }
+
+        return when (result) {
+            is AppResult.Success -> {
+                startSession(result.data)
+                VerificationGate.clear()
+                AppResult.Success(result.data.user)
+            }
+            is AppResult.Failure -> result
+        }
+    }
+
+    /** Ask for another code. */
+    suspend fun resendCode(login: String): AppResult<VerificationDto> =
+        ApiErrorMapper.call({ it }) { publicApi.resendCode(ResendCodeRequest(login)) }
+
+    /**
+     * Leave the code screen without verifying.
+     *
+     * A signed-in account that reached it (by changing its address) is signed
+     * out: the server refuses everything else it would try.
+     */
+    suspend fun abandonVerification() {
+        VerificationGate.clear()
+        if (isSignedIn) logout()
     }
 
     suspend fun forgotPassword(login: String): AppResult<Unit> =
@@ -121,6 +171,7 @@ class AuthRepository @Inject constructor(
         // Signing out is the way off the suspension screen: whoever signs in
         // next is a different account, and it must not still be blocked.
         AccountGate.clear()
+        VerificationGate.clear()
 
         return AppResult.Success(Unit).takeIf { result is AppResult.Success } ?: AppResult.Success(Unit)
     }
@@ -186,7 +237,18 @@ class AuthRepository @Inject constructor(
         ApiErrorMapper.call({ it.user }) {
             userApi.updateProfile(UpdateProfileRequest(displayName, email))
         }.also { result ->
-            if (result is AppResult.Success) sessionStore.updateUser(result.data)
+            if (result is AppResult.Success) {
+                sessionStore.updateUser(result.data)
+
+                // A changed address has to be confirmed; the server has sent
+                // the code already, so the screen opens straight away rather
+                // than on the next refused request.
+                if (!result.data.emailVerified) {
+                    VerificationGate.require(
+                        PendingVerification(result.data.username, email.orEmpty().trim(), 60)
+                    )
+                }
+            }
         }
 
     private suspend fun clearLocalData() {

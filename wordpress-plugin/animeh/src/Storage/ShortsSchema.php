@@ -25,7 +25,7 @@ final class ShortsSchema {
 	/**
 	 * Bumped whenever a table definition changes.
 	 */
-	public const VERSION = '2';
+	public const VERSION = '4';
 
 	/**
 	 * Option holding the installed version.
@@ -106,6 +106,97 @@ final class ShortsSchema {
 	}
 
 	/**
+	 * Notifications waiting to be delivered, one row per recipient.
+	 */
+	public static function notify_queue(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_short_notify_queue';
+	}
+
+	/**
+	 * Videos reshared onto a profile.
+	 */
+	public static function reposts(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_short_reposts';
+	}
+
+	/**
+	 * A named shelf of saved videos, private unless the owner says otherwise.
+	 */
+	public static function collections(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_short_collections';
+	}
+
+	/**
+	 * What is on a collection shelf.
+	 */
+	public static function collection_items(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_short_collection_items';
+	}
+
+	/**
+	 * An ordered list of videos, played one after another.
+	 */
+	public static function playlists(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_short_playlists';
+	}
+
+	/**
+	 * The videos in a playlist, with their order.
+	 */
+	public static function playlist_items(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_short_playlist_items';
+	}
+
+	/**
+	 * Who has blocked whom. One row is enough for both directions.
+	 */
+	public static function blocks(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_short_blocks';
+	}
+
+	/**
+	 * Reports waiting for a moderator, on a video, a comment or a person.
+	 */
+	public static function reports(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_short_reports';
+	}
+
+	/**
+	 * "@name" in a caption or a comment, resolved to an account.
+	 */
+	public static function mentions(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_short_mentions';
+	}
+
+	/**
+	 * A downvote on a comment. Counted, never listed.
+	 */
+	public static function comment_dislikes(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_short_comment_dislikes';
+	}
+
+	/**
+	 * Who looked at whose profile, one row per viewer per owner per day.
+	 *
+	 * Kept for the owner's "profile views" number only; the viewer is not
+	 * named anywhere in the app.
+	 */
+	public static function profile_views(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'animeh_short_profile_views';
+	}
+
+	/**
 	 * Create or upgrade the tables.
 	 */
 	public static function install(): void {
@@ -144,13 +235,26 @@ final class ShortsSchema {
 			like_count bigint(20) unsigned NOT NULL DEFAULT 0,
 			comment_count bigint(20) unsigned NOT NULL DEFAULT 0,
 			save_count bigint(20) unsigned NOT NULL DEFAULT 0,
+			repost_count bigint(20) unsigned NOT NULL DEFAULT 0,
+			privacy varchar(12) NOT NULL DEFAULT 'everyone',
+			allow_comments tinyint(1) NOT NULL DEFAULT 1,
+			allow_stitch tinyint(1) NOT NULL DEFAULT 1,
+			allow_download tinyint(1) NOT NULL DEFAULT 1,
+			rank_score double NOT NULL DEFAULT 0,
+			pinned_at datetime DEFAULT NULL,
+			publish_at datetime DEFAULT NULL,
+			cover_text varchar(191) NOT NULL DEFAULT '',
+			stitch_of bigint(20) unsigned NOT NULL DEFAULT 0,
 			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
 			PRIMARY KEY  (id),
 			UNIQUE KEY slug (slug),
 			KEY user_published (user_id,published),
 			KEY sound_id (sound_id),
 			KEY feed (published,created_at),
-			KEY popularity (published,like_count)
+			KEY popularity (published,like_count),
+			KEY rank_score_idx (published,privacy,rank_score),
+			KEY schedule (published,publish_at),
+			KEY stitch_of (stitch_of)
 		) {$charset};";
 
 		// The tag as typed and the tag folded for lookup. Turkish makes the
@@ -198,10 +302,14 @@ final class ShortsSchema {
 			parent_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			body text NOT NULL,
 			like_count bigint(20) unsigned NOT NULL DEFAULT 0,
+			dislike_count bigint(20) unsigned NOT NULL DEFAULT 0,
 			reply_count bigint(20) unsigned NOT NULL DEFAULT 0,
+			pinned tinyint(1) NOT NULL DEFAULT 0,
+			creator_liked tinyint(1) NOT NULL DEFAULT 0,
 			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
 			PRIMARY KEY  (id),
 			KEY short_parent (short_id,parent_id,created_at),
+			KEY top (short_id,parent_id,like_count),
 			KEY user_id (user_id)
 		) {$charset};";
 
@@ -222,6 +330,7 @@ final class ShortsSchema {
 			title varchar(191) NOT NULL DEFAULT '',
 			author varchar(191) NOT NULL DEFAULT '',
 			origin_short_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			cover_key varchar(255) NOT NULL DEFAULT '',
 			created_by bigint(20) unsigned NOT NULL DEFAULT 0,
 			use_count bigint(20) unsigned NOT NULL DEFAULT 0,
 			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
@@ -253,6 +362,139 @@ final class ShortsSchema {
 			KEY user_created (user_id,created_at)
 		) {$charset};";
 
+		$queue = 'CREATE TABLE ' . self::notify_queue() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			to_user bigint(20) unsigned NOT NULL DEFAULT 0,
+			type varchar(32) NOT NULL DEFAULT '',
+			title varchar(191) NOT NULL DEFAULT '',
+			body text NOT NULL,
+			data longtext NOT NULL,
+			attempts tinyint(3) unsigned NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			claimed_at datetime DEFAULT NULL,
+			token varchar(32) NOT NULL DEFAULT '',
+			PRIMARY KEY  (id),
+			KEY waiting (claimed_at,id),
+			KEY to_user (to_user)
+		) {$charset};";
+
+		// A repost is a pointer, not a copy: the video stays where it was made
+		// and only its owner's numbers change.
+		$reposts = 'CREATE TABLE ' . self::reposts() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			short_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			PRIMARY KEY  (id),
+			UNIQUE KEY short_user (short_id,user_id),
+			KEY user_created (user_id,created_at)
+		) {$charset};";
+
+		$collections = 'CREATE TABLE ' . self::collections() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			name varchar(100) NOT NULL DEFAULT '',
+			is_public tinyint(1) NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			PRIMARY KEY  (id),
+			KEY user_id (user_id)
+		) {$charset};";
+
+		$collection_items = 'CREATE TABLE ' . self::collection_items() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			collection_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			short_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			PRIMARY KEY  (id),
+			UNIQUE KEY shelf_short (collection_id,short_id),
+			KEY short_id (short_id)
+		) {$charset};";
+
+		$playlists = 'CREATE TABLE ' . self::playlists() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			name varchar(100) NOT NULL DEFAULT '',
+			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			PRIMARY KEY  (id),
+			KEY user_id (user_id)
+		) {$charset};";
+
+		// `position` orders the list; the play button hands the next row the
+		// client asked for, not whatever the database happens to return.
+		$playlist_items = 'CREATE TABLE ' . self::playlist_items() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			playlist_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			short_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			position int(10) unsigned NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			PRIMARY KEY  (id),
+			UNIQUE KEY list_short (playlist_id,short_id),
+			KEY list_position (playlist_id,position),
+			KEY short_id (short_id)
+		) {$charset};";
+
+		// One row per direction-free relation: whoever asked first, the pair
+		// is hidden both ways (see Support\ShortPrivacy::blocked_between()).
+		$blocks = 'CREATE TABLE ' . self::blocks() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			blocker_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			blocked_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			PRIMARY KEY  (id),
+			UNIQUE KEY pair (blocker_id,blocked_id),
+			KEY blocked_id (blocked_id)
+		) {$charset};";
+
+		// One report per reporter per target: a hundred taps of "report" are
+		// one complaint, not a hundred.
+		$reports = 'CREATE TABLE ' . self::reports() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			reporter_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			target_kind varchar(12) NOT NULL DEFAULT '',
+			target_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			reason varchar(40) NOT NULL DEFAULT '',
+			note text NOT NULL,
+			status varchar(12) NOT NULL DEFAULT 'open',
+			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			PRIMARY KEY  (id),
+			UNIQUE KEY reporter_target (reporter_id,target_kind,target_id),
+			KEY target (target_kind,target_id),
+			KEY status (status,created_at)
+		) {$charset};";
+
+		// comment_id is 0 for a mention in a caption and set for one in a
+		// comment; short_id is always the video the mention appeared on.
+		$mentions = 'CREATE TABLE ' . self::mentions() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			short_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			comment_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			PRIMARY KEY  (id),
+			KEY user_id (user_id),
+			KEY short_id (short_id),
+			KEY comment_id (comment_id)
+		) {$charset};";
+
+		$comment_dislikes = 'CREATE TABLE ' . self::comment_dislikes() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			comment_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL DEFAULT '0000-00-00 00:00:00',
+			PRIMARY KEY  (id),
+			UNIQUE KEY comment_user (comment_id,user_id)
+		) {$charset};";
+
+		$profile_views = 'CREATE TABLE ' . self::profile_views() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			owner_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			viewer_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			day date NOT NULL DEFAULT '0000-00-00',
+			PRIMARY KEY  (id),
+			UNIQUE KEY owner_viewer_day (owner_id,viewer_id,day),
+			KEY owner_day (owner_id,day)
+		) {$charset};";
+
 		$tables = array(
 			$shorts,
 			$tags,
@@ -263,6 +505,17 @@ final class ShortsSchema {
 			$sounds,
 			$follows,
 			$views,
+			$queue,
+			$reposts,
+			$collections,
+			$collection_items,
+			$playlists,
+			$playlist_items,
+			$blocks,
+			$reports,
+			$mentions,
+			$comment_dislikes,
+			$profile_views,
 		);
 
 		foreach ( $tables as $sql ) {
@@ -315,10 +568,21 @@ final class ShortsSchema {
 	 */
 	public static function all(): array {
 		return array(
+			self::notify_queue(),
 			self::views(),
+			self::profile_views(),
 			self::follows(),
+			self::blocks(),
+			self::mentions(),
+			self::comment_dislikes(),
 			self::comment_likes(),
 			self::comments(),
+			self::reports(),
+			self::playlist_items(),
+			self::playlists(),
+			self::collection_items(),
+			self::collections(),
+			self::reposts(),
 			self::saves(),
 			self::likes(),
 			self::tags(),

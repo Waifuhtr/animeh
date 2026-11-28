@@ -1,0 +1,20 @@
+# Hayalet bağlantı sayfası: /tok/<slug> istekleri index.html'e düşer.
+#
+# WordPress bu klasöre hiç ulaşmaz — dosyalar site köküne, WordPress'in önüne
+# kopyalanır. Bu yüzden kural burada, .htaccess'in kendisinde.
+
+<IfModule mod_rewrite.c>
+	RewriteEngine On
+	RewriteCond %{REQUEST_FILENAME} !-f
+	RewriteRule ^ index.html [L]
+</IfModule>
+
+<IfModule !mod_rewrite.c>
+	FallbackResource /tok/index.html
+</IfModule>
+
+# Bir video bağlantısı önbelleğe alınırsa paylaşılan bir bağlantı, videonun
+# silinmesinden sonra da açılmaya devam eder.
+<IfModule mod_headers.c>
+	Header set Cache-Control "no-store"
+</IfModule>

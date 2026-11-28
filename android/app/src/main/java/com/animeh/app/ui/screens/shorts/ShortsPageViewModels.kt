@@ -55,6 +55,9 @@ data class ShortGridState(
     val following: Boolean = false,
     val isSelf: Boolean = false,
     val soundId: Long = 0,
+    /** The sound page only: this account may rename the sound. */
+    val canRename: Boolean = false,
+    val renaming: Boolean = false,
 ) {
     /**
      * The page counted videos and then showed none of them.
@@ -188,6 +191,7 @@ class ShortSoundViewModel @Inject constructor(
                         subtitle = result.data.sound.author,
                         cover = result.data.sound.coverUrl,
                         soundId = result.data.sound.id,
+                        canRename = result.data.sound.canRename || result.data.sound.isMine,
                         // No total here on purpose. A tag's count is a COUNT
                         // run on the spot; a sound's is a stored counter, and
                         // a counter that has drifted would have this page
@@ -223,6 +227,25 @@ class ShortSoundViewModel @Inject constructor(
     }
 
     fun messageShown() = _state.update { it.copy(message = null) }
+
+    /** Rename the sound; the heading changes as soon as the server agrees. */
+    fun rename(title: String, savedMessage: String) {
+        val clean = title.trim()
+        if (clean.isEmpty() || _state.value.renaming) return
+
+        _state.update { it.copy(renaming = true) }
+
+        viewModelScope.launch {
+            when (val result = repository.renameSound(soundId, clean)) {
+                is AppResult.Success -> _state.update {
+                    it.copy(renaming = false, title = result.data.title, message = savedMessage)
+                }
+                is AppResult.Failure -> _state.update {
+                    it.copy(renaming = false, message = result.error.explain())
+                }
+            }
+        }
+    }
 }
 
 /** One creator's page: their grid, their numbers, and the follow button. */
@@ -232,12 +255,19 @@ class ShortCreatorViewModel @Inject constructor(
     handle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val creatorId: Long = handle.get<String>("creatorId")?.toLongOrNull() ?: 0L
+    private var creatorId: Long = handle.get<String>("creatorId")?.toLongOrNull() ?: 0L
 
     private val _state = MutableStateFlow(ShortGridState())
     val state: StateFlow<ShortGridState> = _state.asStateFlow()
 
     init {
+        if (creatorId != 0L) load()
+    }
+
+    /** For the Profile tab, which has no route argument: show this creator. */
+    fun bind(id: Long) {
+        if (id == 0L || id == creatorId) return
+        creatorId = id
         load()
     }
 
@@ -389,6 +419,19 @@ data class ShortUploadState(
     val trimEndMs: Long = 0,
     /** See `ShortsRepository.FIT_*`. */
     val fitMode: String = ShortsRepository.FIT_ORIGINAL,
+    /** Who may watch: everyone, friends (mutual follows) or only me. */
+    val privacy: String = ShortsRepository.PRIVACY_EVERYONE,
+    val allowComments: Boolean = true,
+    val allowStitch: Boolean = true,
+    val allowDownload: Boolean = true,
+    /** Words over the cover, up to sixty characters. */
+    val coverText: String = "",
+    /** When to publish, epoch ms; null for now. */
+    val scheduleAtMs: Long? = null,
+    /** "Use this sound": the existing sound to attach, 0 for the video's own. */
+    val soundId: Long = 0L,
+    /** A stitch: the source video's id, 0 otherwise. */
+    val stitchOf: Long = 0L,
     val progress: Float = 0f,
     val uploading: Boolean = false,
     val done: Boolean = false,
@@ -500,6 +543,18 @@ class ShortUploadViewModel @Inject constructor(
 
     fun setFitMode(value: String) = _state.update { it.copy(fitMode = value) }
 
+    fun setPrivacy(value: String) = _state.update { it.copy(privacy = value) }
+    fun setAllowComments(value: Boolean) = _state.update { it.copy(allowComments = value) }
+    fun setAllowStitch(value: Boolean) = _state.update { it.copy(allowStitch = value) }
+    fun setAllowDownload(value: Boolean) = _state.update { it.copy(allowDownload = value) }
+    fun setCoverText(value: String) = _state.update { it.copy(coverText = value.take(COVER_TEXT_MAX)) }
+    fun setSchedule(atMs: Long?) = _state.update { it.copy(scheduleAtMs = atMs) }
+
+    /** From the studio: a sound to reuse and/or a stitch source. */
+    fun setOrigin(soundId: Long, stitchOf: Long) = _state.update {
+        it.copy(soundId = soundId.coerceAtLeast(0), stitchOf = stitchOf.coerceAtLeast(0))
+    }
+
     /**
      * Move the cut's handles.
      *
@@ -540,6 +595,14 @@ class ShortUploadViewModel @Inject constructor(
                 adult = current.adult,
                 trim = current.trim,
                 fitMode = current.fitMode,
+                privacy = current.privacy,
+                allowComments = current.allowComments,
+                allowStitch = current.allowStitch,
+                allowDownload = current.allowDownload,
+                coverText = current.coverText.trim(),
+                publishAt = current.scheduleAtMs?.let(::serverTime),
+                soundId = current.soundId,
+                stitchOf = current.stitchOf,
                 onProgress = { fraction -> _state.update { it.copy(progress = fraction) } },
             )
 
@@ -554,6 +617,21 @@ class ShortUploadViewModel @Inject constructor(
 
     fun messageShown() = _state.update { it.copy(message = null) }
 }
+
+/** The server's limit for words over a cover. */
+const val COVER_TEXT_MAX = 60
+
+/** Epoch ms as the server's `Y-m-d H:i:s` in UTC. */
+fun serverTime(epochMs: Long): String =
+    java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        .withZone(java.time.ZoneOffset.UTC)
+        .format(java.time.Instant.ofEpochMilli(epochMs))
+
+/**
+ * The scheduling presets the upload screen offers, in hours from now. All
+ * inside the server's window of ten minutes to thirty days.
+ */
+val TOK_SCHEDULE_PRESETS_H = listOf(1, 6, 24, 72, 168)
 
 /* ── The bell ────────────────────────────────────────────────────────── */
 

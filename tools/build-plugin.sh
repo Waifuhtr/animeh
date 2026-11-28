@@ -67,6 +67,8 @@ REQUIRED=(
   "assets/jassub/jassub-worker.wasm"
   "assets/jassub/jassub-worker-modern.wasm"
   "assets/jassub/default.woff2"
+  "assets/tok-ghost/index.html"
+  "assets/tok-ghost/.htaccess"
 )
 
 for entry in "${REQUIRED[@]}"; do

@@ -28,7 +28,34 @@ namespace Animeh\Storage;
 final class Notifier {
 
 	/**
-	 * Notify a set of users, and carry on if it fails.
+	 * Queue a notification for each user instead of sending it in the
+	 * request. The request stays fast; the queue delivers after the response.
+	 *
+	 * @param int[]                 $user_ids Who to tell.
+	 * @param string                $title    Notification title.
+	 * @param string                $body     Notification body.
+	 * @param array<string, string> $data     What the app reads on the tap.
+	 * @return int Rows written.
+	 */
+	public function to_users( array $user_ids, string $title, string $body, array $data = array() ): int {
+		return ( new NotificationQueue() )->push( $user_ids, (string) ( $data['type'] ?? '' ), $title, $body, $data );
+	}
+
+	/**
+	 * Deliver one queued notification to one user, now.
+	 *
+	 * @param int                   $user_id Who to tell.
+	 * @param string                $title   Notification title.
+	 * @param string                $body    Notification body.
+	 * @param array<string, string> $data    What the app reads on the tap.
+	 * @return int How many devices accepted it.
+	 */
+	public function deliver( int $user_id, string $title, string $body, array $data = array() ): int {
+		return $this->send_now( array( $user_id ), $title, $body, $data );
+	}
+
+	/**
+	 * Send immediately, and carry on if it fails.
 	 *
 	 * A notification not arriving is a worse experience, not a failed request:
 	 * the episode is still published and the room is still open.
@@ -39,7 +66,7 @@ final class Notifier {
 	 * @param array<string, string> $data     What the app reads on the tap.
 	 * @return int How many devices accepted it.
 	 */
-	public function to_users( array $user_ids, string $title, string $body, array $data = array() ): int {
+	private function send_now( array $user_ids, string $title, string $body, array $data = array() ): int {
 		$recipients = array_values( array_unique( array_filter( array_map( 'intval', $user_ids ) ) ) );
 
 		if ( array() === $recipients ) {

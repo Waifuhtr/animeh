@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="tr">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="robots" content="noindex">
+	<title>Animeh'te izle</title>
+	<!--
+		The ghost page. A share link looks like https://site/tok/<slug>; when the
+		app is installed Android hands the link to the app, and when it is not,
+		this page catches it instead of a 404. It is plain HTML on purpose: it has
+		to work before WordPress is reached, which is the whole point of copying
+		it into the site root from the Integrations screen.
+
+		The slug is read from the path and passed to the app as a deep link; the
+		page never asks the server whether the video exists, so a wrong slug ends
+		in the app's own "bulunamadı" screen rather than being probed from here.
+	-->
+	<style>
+		:root {
+			--bg: #0d0d11;
+			--surface: #17171e;
+			--text: #f4f4f6;
+			--muted: #a0a0ad;
+			--accent: #ff3b5c;
+			--border: #2a2a35;
+			--radius: 14px;
+		}
+
+		* { box-sizing: border-box; }
+
+		html, body { height: 100%; }
+
+		body {
+			margin: 0;
+			display: grid;
+			place-items: center;
+			background: radial-gradient(120% 90% at 50% 0%, #24141c 0%, var(--bg) 60%);
+			color: var(--text);
+			font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+			padding: 24px;
+		}
+
+		main {
+			width: 100%;
+			max-width: 380px;
+			background: var(--surface);
+			border: 1px solid var(--border);
+			border-radius: var(--radius);
+			padding: 28px 24px;
+			text-align: center;
+		}
+
+		h1 {
+			margin: 0 0 8px;
+			font-size: 22px;
+			letter-spacing: -0.01em;
+		}
+
+		p { margin: 0 0 20px; color: var(--muted); }
+
+		a.button {
+			display: block;
+			min-height: 48px;
+			line-height: 48px;
+			border-radius: 999px;
+			background: var(--accent);
+			color: #fff;
+			font-weight: 600;
+			text-decoration: none;
+		}
+
+		a.button:focus-visible {
+			outline: 3px solid #fff;
+			outline-offset: 3px;
+		}
+
+		p.fine { font-size: 13px; margin: 16px 0 0; }
+	</style>
+</head>
+<body>
+<main>
+	<h1>Animeh'te izle</h1>
+	<p>Bu video uygulamada açılıyor. Uygulama kurulu değilse aşağıdaki düğme kurulum sayfasına götürür.</p>
+	<a class="button" id="open" href="#">Uygulamada aç</a>
+	<p class="fine" id="note">Bağlantı uygulamayla eşleşmediyse düğme kurulum sayfasını açar.</p>
+</main>
+<script>
+	(function () {
+		var parts = location.pathname.split('/').filter(Boolean);
+		var slug = (parts[parts.length - 1] || '').replace(/[^A-Za-z0-9_-]/g, '');
+		var base = location.protocol + '//' + location.host;
+		var open = document.getElementById('open');
+		var note = document.getElementById('note');
+		var landing = base + '/app';
+		// intent:// rather than animeh:// — Chrome opens the app when it is
+		// installed and goes to the fallback (the install page) when it is not,
+		// with no timer guessing which of the two happened. No package= on
+		// purpose: the debug build is com.animeh.app.debug.
+		var deep = 'intent://tok/' + encodeURIComponent(slug) +
+			'#Intent;scheme=animeh;S.browser_fallback_url=' +
+			encodeURIComponent(landing) + ';end';
+
+		if (!slug) {
+			note.textContent = 'Adreste video kimliği yok; düğme kurulum sayfasına götürür.';
+			open.href = landing;
+			return;
+		}
+
+		open.href = /Android/i.test(navigator.userAgent) ? deep : landing;
+	})();
+</script>
+</body>
+</html>

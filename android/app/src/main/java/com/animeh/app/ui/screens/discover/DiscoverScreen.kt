@@ -130,6 +130,8 @@ fun DiscoverScreen(
     onSchedule: () -> Unit = {},
     viewModel: DiscoverViewModel = hiltViewModel(),
 ) {
+    com.animeh.app.ui.components.OnResumed(viewModel::onResumed)
+
     val filters by viewModel.filters.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val genres by viewModel.genres.collectAsStateWithLifecycle()

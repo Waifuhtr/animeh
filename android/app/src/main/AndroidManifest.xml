@@ -16,6 +16,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- AnimehTok stüdyosu: kamera kaydı ve seslendirme. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Videoyu galeriye kaydetme, yalnız Android 9 ve öncesi. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
         android:name=".AnimehApplication"
@@ -67,6 +74,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="animeh" android:host="oda" />
                 <data android:scheme="animeh" android:host="anime" />
+                <!-- AnimehTok video: animeh://tok/{slug} (hayalet sayfanın düğmesi). -->
+                <data android:scheme="animeh" android:host="tok" />
             </intent-filter>
 
             <!--
@@ -90,6 +99,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="${roomLinkHost}" android:pathPrefix="/oda/" />
                 <data android:scheme="http" android:host="${roomLinkHost}" android:pathPrefix="/oda/" />
+                <!-- AnimehTok "hayalet bağlantı": https://site/tok/{slug}. -->
+                <data android:scheme="https" android:host="${roomLinkHost}" android:pathPrefix="/tok/" />
             </intent-filter>
         </activity>
 

@@ -298,6 +298,47 @@ final class IntegrationsPage {
 							</label>
 						</td>
 					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'E-posta doğrulaması', 'animeh' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="email_verification" value="1"
+									<?php checked( \Animeh\Storage\EmailVerification::enabled() ); ?>>
+								<?php esc_html_e( 'Yeni hesaplar e-postalarına gelen 6 haneli kodla doğrulansın', 'animeh' ); ?>
+							</label>
+							<p class="description">
+								<?php
+								printf(
+									/* translators: %d: days. */
+									esc_html__( 'Doğrulanmayan hesap giriş yapamaz ve %d gün sonra kendiliğinden silinir. Yöneticiler ve moderatörler muaftır; bu özellikten önce açılmış hesaplar doğrulanmış sayılır.', 'animeh' ),
+									(int) \Animeh\Storage\EmailVerification::GRACE_DAYS
+								);
+								?>
+							</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="animeh-mail-from"><?php esc_html_e( 'Gönderen adres', 'animeh' ); ?></label></th>
+						<td>
+							<input type="email" id="animeh-mail-from" name="mail_from" class="regular-text"
+								value="<?php echo esc_attr( (string) get_option( \Animeh\Storage\Mailer::FROM_OPTION, '' ) ); ?>"
+								placeholder="<?php echo esc_attr( \Animeh\Storage\Mailer::default_from() ); ?>">
+							<p class="description">
+								<?php
+								echo esc_html(
+									\Animeh\Storage\Mailer::php_mail_available()
+										? __( 'Boş bırakırsan yer tutucudaki adres kullanılır.', 'animeh' )
+										: __( 'Boş bırakırsan yer tutucudaki adres kullanılır. Bu sunucuda PHP mail() kapalı; e-postalar sunucunun kendi posta sunucusu (localhost:25) üzerinden gönderiliyor.', 'animeh' )
+								);
+								?>
+							</p>
+							<p>
+								<button type="submit" name="mail_test" value="1" class="button">
+									<?php esc_html_e( 'Kendime test e-postası gönder', 'animeh' ); ?>
+								</button>
+							</p>
+						</td>
+					</tr>
 				</table>
 
 				<h2><?php esc_html_e( 'Uygulama bağlantıları', 'animeh' ); ?></h2>
@@ -527,10 +568,118 @@ final class IntegrationsPage {
 					</tr>
 				</table>
 
+				<h2><?php esc_html_e( 'Hayalet bağlantı sayfası (tok/<slug>)', 'animeh' ); ?></h2>
+				<p class="description">
+					<?php
+					printf(
+						/* translators: %s: the folder the files are copied into. */
+						esc_html__( 'Paylaşılan bir video bağlantısı uygulama kurulu değilken 404 yerine bu sayfaya düşsün diye, hazır iki dosya sitenin köküne, WordPress\'in önüne kopyalanır: %s. Yardımcı program /app sayfasını açar, uygulama kuruluysa bağlantıyı uygulama alır.', 'animeh' ),
+						'<code>' . esc_html( trailingslashit( ABSPATH ) . 'tok/' ) . '</code>'
+					);
+					?>
+				</p>
+				<p class="description">
+					<?php
+					if ( self::ghost_installed() ) {
+						printf(
+							/* translators: %s: the address of the ghost page. */
+							esc_html__( 'Kopyalanmış görünüyor. Denemek için: %s', 'animeh' ),
+							'<code>' . esc_html( home_url( '/tok/ornek-video' ) ) . '</code>'
+						);
+					} else {
+						esc_html_e( 'Henüz kopyalanmadı; bağlantılar şu an 404 veriyor olabilir.', 'animeh' );
+					}
+					?>
+				</p>
+				<p>
+					<button type="submit" class="button" name="tok_ghost_install" value="1">
+						<?php esc_html_e( 'Dosyaları site köküne kopyala', 'animeh' ); ?>
+					</button>
+				</p>
+
 				<?php submit_button( __( 'Kaydet', 'animeh' ) ); ?>
 			</form>
 		</div>
 		<?php
+	}
+
+	/**
+	 * The ghost page as it ships in the plugin.
+	 */
+	private static function ghost_source(): string {
+		return trailingslashit( ANIMEH_PLUGIN_DIR ) . 'assets/tok-ghost/';
+	}
+
+	/**
+	 * Where the ghost page lives when the site serves it.
+	 */
+	private static function ghost_target(): string {
+		return trailingslashit( ABSPATH ) . 'tok/';
+	}
+
+	/**
+	 * Whether both ghost files are already in place.
+	 */
+	private static function ghost_installed(): bool {
+		$target = self::ghost_target();
+
+		return file_exists( $target . 'index.html' ) && file_exists( $target . '.htaccess' );
+	}
+
+	/**
+	 * Copy the ghost files into the site root.
+	 *
+	 * Both files or neither: an index that lands without its .htaccess answers
+	 * only the bare /tok/ address and every real link stays a 404, which looks
+	 * broken in a way the site cannot see.
+	 *
+	 * @return array{type: string, text: string}
+	 */
+	private static function install_ghost(): array {
+		$source = self::ghost_source();
+		$target = self::ghost_target();
+
+		if ( ! is_dir( $source ) ) {
+			return array(
+				'type' => 'error',
+				'text' => __( 'Eklenti içindeki hayalet sayfa dosyaları bulunamadı.', 'animeh' ),
+			);
+		}
+
+		if ( ! wp_mkdir_p( $target ) ) {
+			return array(
+				'type' => 'error',
+				'text' => __( 'tok/ klasörü oluşturulamadı; dosya izinlerini kontrol et.', 'animeh' ),
+			);
+		}
+
+		$failed = array();
+
+		foreach ( array( 'index.html', '.htaccess' ) as $file ) {
+			if ( ! @copy( $source . $file, $target . $file ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				$failed[] = $file;
+			}
+		}
+
+		if ( array() !== $failed ) {
+			return array(
+				'type' => 'error',
+				'text' => sprintf(
+					/* translators: %s: file names. */
+					__( 'Kopyalanamayan dosyalar: %s', 'animeh' ),
+					implode( ', ', $failed )
+				),
+			);
+		}
+
+		return array(
+			'type' => 'success',
+			'text' => sprintf(
+				/* translators: %s: the folder the files were copied into. */
+				__( 'Hayalet sayfa kuruldu: %s', 'animeh' ),
+				$target
+			),
+		);
 	}
 
 	/**
@@ -550,6 +699,10 @@ final class IntegrationsPage {
 		}
 
 		$notices = array();
+
+		if ( isset( $_POST['tok_ghost_install'] ) ) {
+			$notices[] = self::install_ghost();
+		}
 
 		TmdbClient::save_settings(
 			array(
@@ -615,6 +768,19 @@ final class IntegrationsPage {
 		}
 
 		update_option( AuthController::REGISTRATION_OPTION, isset( $_POST['registration_open'] ) ? 1 : 0, true );
+		update_option( \Animeh\Storage\EmailVerification::ENABLED_OPTION, isset( $_POST['email_verification'] ) ? 1 : 0, true );
+
+		$mail_from = isset( $_POST['mail_from'] ) ? sanitize_email( wp_unslash( (string) $_POST['mail_from'] ) ) : '';
+		update_option( \Animeh\Storage\Mailer::FROM_OPTION, $mail_from, true );
+
+		if ( isset( $_POST['mail_test'] ) ) {
+			$me     = wp_get_current_user();
+			$tested = \Animeh\Storage\Mailer::send_test( (string) $me->user_email );
+
+			$notices[] = $tested instanceof WP_Error
+				? array( 'type' => 'error', 'text' => sprintf( /* translators: %s: error. */ __( 'Test e-postası gönderilemedi: %s', 'animeh' ), $tested->get_error_message() ) )
+				: array( 'type' => 'success', 'text' => sprintf( /* translators: %s: address. */ __( 'Test e-postası %s adresine gönderildi. Gelen kutusunda yoksa spam klasörüne de bak.', 'animeh' ), $me->user_email ) );
+		}
 
 		$fingerprints = AppLinks::save(
 			isset( $_POST['app_fingerprints'] ) ? (string) wp_unslash( $_POST['app_fingerprints'] ) : ''

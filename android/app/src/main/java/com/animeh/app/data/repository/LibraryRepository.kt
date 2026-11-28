@@ -207,6 +207,10 @@ class LibraryRepository @Inject constructor(
             )
         )
 
+        // Home's "continue watching" and the history tab are behind this
+        // screen; they refresh when they are next shown.
+        com.animeh.app.core.DataChanges.notify(com.animeh.app.core.DataChanges.Kind.PROGRESS)
+
         // Just finished: a badge may have come with it.
         if (completed && existing?.completed != true) achievements.get().somethingFinished()
 

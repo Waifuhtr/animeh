@@ -227,7 +227,7 @@ final class FirebaseClient {
 			$response = wp_remote_post(
 				$url,
 				array(
-					'timeout' => 15,
+					'timeout' => 5,
 					'headers' => array(
 						'Authorization' => 'Bearer ' . $token,
 						'Content-Type'  => 'application/json',

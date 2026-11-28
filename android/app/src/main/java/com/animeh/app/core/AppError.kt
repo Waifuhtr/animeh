@@ -87,6 +87,19 @@ sealed class AppError(
         technical: String? = null,
     ) : AppError(R.string.error_banned, "ACCOUNT_BANNED", technical)
 
+    /**
+     * The password was right but the address has not been confirmed yet.
+     *
+     * Never shown as a line under a form: [VerificationGate] opens the code
+     * screen instead, and that screen is the whole answer.
+     */
+    class EmailUnverified(
+        val login: String,
+        val email: String,
+        val retryAfterSeconds: Int,
+        technical: String? = null,
+    ) : AppError(R.string.error_email_unverified, "EMAIL_UNVERIFIED", technical)
+
     /** Anything unclassified. */
     class Unknown(technical: String? = null) :
         AppError(R.string.error_unknown, "UNKNOWN_ERROR", technical)

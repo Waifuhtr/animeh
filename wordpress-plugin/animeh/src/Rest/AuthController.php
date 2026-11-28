@@ -15,10 +15,12 @@ declare( strict_types = 1 );
 namespace Animeh\Rest;
 
 use Animeh\Storage\B2Client;
+use Animeh\Storage\EmailVerification;
 use Animeh\Storage\FrameRepository;
 use Animeh\Storage\LogRepository;
 use Animeh\Storage\StorageSettings;
 use Animeh\Storage\TokenRepository;
+use Animeh\Support\EmailCode;
 use Animeh\Support\ProfileTheme;
 use Animeh\Support\RateLimit;
 use WP_Error;
@@ -41,6 +43,17 @@ final class AuthController {
 	 * Registrations allowed per window, per address.
 	 */
 	private const REGISTER_LIMIT = 5;
+
+	/**
+	 * Code guesses allowed per window, per address — on top of the five per
+	 * code, so one address cannot work through many accounts.
+	 */
+	private const VERIFY_LIMIT = 20;
+
+	/**
+	 * Resend requests allowed per window, per address.
+	 */
+	private const RESEND_LIMIT = 10;
 
 	/**
 	 * Window length for both.
@@ -83,6 +96,35 @@ final class AuthController {
 					'email'    => array( 'required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_email' ),
 					'password' => array( 'required' => true, 'type' => 'string' ),
 					'device'   => array( 'type' => 'string', 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ),
+				),
+			)
+		);
+
+		register_rest_route(
+			$namespace,
+			'/auth/verify-email',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'verify_email' ),
+				// The code is the credential, as the password is for login.
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'login'  => array( 'required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+					'code'   => array( 'required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+					'device' => array( 'type' => 'string', 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ),
+				),
+			)
+		);
+
+		register_rest_route(
+			$namespace,
+			'/auth/verify-email/resend',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'resend_code' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'login' => array( 'required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
 				),
 			)
 		);
@@ -269,9 +311,18 @@ final class AuthController {
 
 		$this->count_attempt( 'register' );
 
-		$tokens = ( new TokenRepository() )->issue_pair( (int) $user_id, (string) $request->get_param( 'device' ) );
-
 		( new LogRepository() )->record( 'info', 'AUTH_REGISTER', 'Yeni kayıt', array( 'user_id' => $user_id ), (int) $user_id );
+
+		// No tokens until the address is confirmed: the account exists, but
+		// it cannot be signed in to. The app moves to the code screen.
+		if ( EmailVerification::enabled() && ! EmailVerification::is_exempt( (int) $user_id ) ) {
+			EmailVerification::mark_new_account( (int) $user_id );
+			$sent = EmailVerification::send_code( (int) $user_id );
+
+			return new WP_REST_Response( $this->verification_payload( (int) $user_id, $sent ), 201 );
+		}
+
+		$tokens = ( new TokenRepository() )->issue_pair( (int) $user_id, (string) $request->get_param( 'device' ) );
 
 		return new WP_REST_Response( $this->session_payload( (int) $user_id, $tokens ), 201 );
 	}
@@ -314,9 +365,166 @@ final class AuthController {
 			return Auth::ban_error( $ban );
 		}
 
+		// Right password, unconfirmed address: no session, and a code on its
+		// way unless one already is — so the code screen that follows always
+		// has something to wait for.
+		if ( EmailVerification::is_pending( $user->ID ) ) {
+			EmailVerification::send_code( $user->ID, true );
+
+			return Auth::unverified_error( $user->ID );
+		}
+
 		$tokens = ( new TokenRepository() )->issue_pair( $user->ID, (string) $request->get_param( 'device' ) );
 
 		return new WP_REST_Response( $this->session_payload( $user->ID, $tokens ) );
+	}
+
+	/**
+	 * Confirm an address with the emailed code, and sign in.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function verify_email( WP_REST_Request $request ) {
+		$limited = $this->check_limit( 'verify', self::VERIFY_LIMIT );
+		if ( $limited instanceof WP_Error ) {
+			return $limited;
+		}
+
+		$this->count_attempt( 'verify' );
+
+		$user = $this->find_user( (string) $request->get_param( 'login' ) );
+
+		// The same refusal for an unknown login as for a wrong code, so this
+		// is not a way to find out who has an account.
+		$wrong = new WP_Error(
+			'CODE_INVALID',
+			__( 'Kod hatalı.', 'animeh' ),
+			array( 'status' => 400, 'reason' => 'wrong' )
+		);
+
+		if ( ! $user instanceof WP_User ) {
+			return $wrong;
+		}
+
+		if ( ! EmailVerification::is_pending( $user->ID ) ) {
+			// Already verified (a second tap, or a second phone). Still not a
+			// session: the code proved nothing about the password.
+			return new WP_Error(
+				'ALREADY_VERIFIED',
+				__( 'Bu hesap zaten doğrulanmış. Giriş yapabilirsin.', 'animeh' ),
+				array( 'status' => 409 )
+			);
+		}
+
+		$checked = EmailVerification::verify( $user->ID, (string) $request->get_param( 'code' ) );
+
+		switch ( $checked['result'] ) {
+			case 'ok':
+				( new LogRepository() )->record( 'info', 'AUTH_EMAIL_VERIFIED', 'E-posta doğrulandı', array( 'user_id' => $user->ID ), $user->ID );
+
+				$tokens = ( new TokenRepository() )->issue_pair( $user->ID, (string) $request->get_param( 'device' ) );
+
+				return new WP_REST_Response( $this->session_payload( $user->ID, $tokens ) );
+
+			case 'expired':
+				return new WP_Error( 'CODE_EXPIRED', __( 'Kodun süresi doldu. Yeni kod iste.', 'animeh' ), array( 'status' => 400, 'reason' => 'expired' ) );
+
+			case 'locked':
+				return new WP_Error( 'CODE_LOCKED', __( 'Çok fazla hatalı deneme. Yeni kod iste.', 'animeh' ), array( 'status' => 400, 'reason' => 'locked' ) );
+
+			case 'none':
+				return new WP_Error( 'CODE_EXPIRED', __( 'Geçerli bir kod yok. Yeni kod iste.', 'animeh' ), array( 'status' => 400, 'reason' => 'none' ) );
+		}
+
+		return new WP_Error(
+			'CODE_INVALID',
+			sprintf(
+				/* translators: %d: guesses left. */
+				__( 'Kod hatalı. %d deneme hakkın kaldı.', 'animeh' ),
+				$checked['attempts_left']
+			),
+			array(
+				'status'        => 400,
+				'reason'        => 'wrong',
+				'attempts_left' => $checked['attempts_left'],
+			)
+		);
+	}
+
+	/**
+	 * Send another code.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function resend_code( WP_REST_Request $request ) {
+		$limited = $this->check_limit( 'resend', self::RESEND_LIMIT );
+		if ( $limited instanceof WP_Error ) {
+			return $limited;
+		}
+
+		$this->count_attempt( 'resend' );
+
+		$user = $this->find_user( (string) $request->get_param( 'login' ) );
+
+		if ( ! $user instanceof WP_User || ! EmailVerification::is_pending( $user->ID ) ) {
+			// Nothing to send, and nothing to say about why.
+			return new WP_REST_Response(
+				array(
+					'sent'        => false,
+					'retry_after' => EmailCode::COOLDOWN,
+					'email'       => '',
+				)
+			);
+		}
+
+		$sent = EmailVerification::send_code( $user->ID );
+
+		if ( ! $sent['sent'] && 'cooldown' !== $sent['error'] && '' !== $sent['error'] ) {
+			return new WP_Error(
+				'MAIL_FAILED',
+				__( 'E-posta gönderilemedi. Biraz sonra tekrar dene.', 'animeh' ),
+				array( 'status' => 502 )
+			);
+		}
+
+		return new WP_REST_Response( $this->verification_payload( $user->ID, $sent ) );
+	}
+
+	/**
+	 * What the app needs to draw the code screen.
+	 *
+	 * @param int                                               $user_id Account.
+	 * @param array{sent: bool, retry_after: int, error: string} $sent   Send result.
+	 * @return array<string, mixed>
+	 */
+	private function verification_payload( int $user_id, array $sent ): array {
+		$user = get_userdata( $user_id );
+
+		return array(
+			'verification_required' => true,
+			'login'                 => $user instanceof WP_User ? (string) $user->user_login : '',
+			'email'                 => $user instanceof WP_User ? EmailCode::mask( (string) $user->user_email ) : '',
+			'sent'                  => $sent['sent'],
+			'retry_after'           => $sent['retry_after'],
+		);
+	}
+
+	/**
+	 * A user by login or address.
+	 *
+	 * @param string $login Login or email.
+	 */
+	private function find_user( string $login ): ?WP_User {
+		$login = trim( $login );
+		if ( '' === $login ) {
+			return null;
+		}
+
+		$user = is_email( $login ) ? get_user_by( 'email', $login ) : get_user_by( 'login', $login );
+
+		return $user instanceof WP_User ? $user : null;
 	}
 
 	/**
@@ -469,6 +677,7 @@ final class AuthController {
 			'username'     => $user->user_login,
 			'display_name' => $user->display_name,
 			'email'        => $user->user_email,
+			'email_verified' => EmailVerification::is_verified( $user->ID ),
 			// The uploaded picture wins over Gravatar, which is only ever a
 			// fallback for an account that has not set one.
 			'avatar'       => self::avatar_url( $user->ID ),
@@ -578,6 +787,7 @@ final class AuthController {
 			array(
 				'api_base'          => self::public_base(),
 				'registration_open' => self::registration_is_open(),
+				'email_verification' => EmailVerification::enabled(),
 				'site_name'         => (string) get_bloginfo( 'name' ),
 				// Not a secret: these are the values every Android app ships
 				// inside its google-services.json, and what protects the data

@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import com.animeh.app.BuildConfig
 import com.animeh.app.data.remote.dto.AppSettingsDto
+import com.animeh.app.ui.screens.shorts.feed.TokPlaybackPrefs
+import com.animeh.app.ui.screens.shorts.feed.sanitizeSpeed
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -276,6 +278,75 @@ class SettingsStore @Inject constructor(
         val KEY_ROTARY_ON = booleanPreferencesKey("rotary_audio")
         val KEY_ROTARY_SPEED = floatPreferencesKey("rotary_speed")
         val KEY_ACCENT = stringPreferencesKey("app_accent")
+
+        // AnimehTok (plan A3, A6, C3).
+        val KEY_TOK_SPEED = floatPreferencesKey("tok_speed")
+        val KEY_TOK_AUTO_SCROLL = booleanPreferencesKey("tok_auto_scroll")
+        val KEY_TOK_DATA_SAVER = booleanPreferencesKey("tok_data_saver")
+        /** Son aramalar, en yenisi başta; satır sonuyla ayrılmış (sorgular tek satırdır). */
+        val KEY_TOK_SEARCH_HISTORY = stringPreferencesKey("tok_search_history")
+        val KEY_TOK_DAILY_LIMIT = intPreferencesKey("tok_daily_limit_min")
+        val KEY_TOK_BREAK_EVERY = intPreferencesKey("tok_break_every_min")
+        val KEY_TOK_LIMIT_PIN = stringPreferencesKey("tok_limit_pin_hash")
+
+        /** Günlük izleme dakikası: `tok_minutes_yyyy-MM-dd`. */
+        fun tokMinutesKey(day: String) = intPreferencesKey("tok_minutes_$day")
+    }
+
+    // ---- AnimehTok ----
+
+    /** Tok oynatma tercihleri; bozuk hız 1x'e düşer. */
+    val tokPlayback: Flow<TokPlaybackPrefs> = context.dataStore.data
+        .map { prefs ->
+            TokPlaybackPrefs(
+                speed = sanitizeSpeed(prefs[KEY_TOK_SPEED] ?: 1f),
+                autoScroll = prefs[KEY_TOK_AUTO_SCROLL] ?: false,
+                dataSaver = prefs[KEY_TOK_DATA_SAVER] ?: false,
+            )
+        }
+        .distinctUntilChanged()
+
+    suspend fun setTokSpeed(value: Float) = edit { it[KEY_TOK_SPEED] = sanitizeSpeed(value) }
+    suspend fun setTokAutoScroll(value: Boolean) = edit { it[KEY_TOK_AUTO_SCROLL] = value }
+    suspend fun setTokDataSaver(value: Boolean) = edit { it[KEY_TOK_DATA_SAVER] = value }
+
+    /** Tok arama geçmişi (en yeni başta). Doğrudan değil, `TokSearchHistory` üzerinden kullanın. */
+    val tokSearchHistory: Flow<List<String>> = context.dataStore.data
+        .map { prefs ->
+            prefs[KEY_TOK_SEARCH_HISTORY].orEmpty().split('\n').filter { it.isNotBlank() }
+        }
+        .distinctUntilChanged()
+
+    suspend fun setTokSearchHistory(items: List<String>) = edit { prefs ->
+        val clean = items.map { it.replace('\n', ' ').trim() }.filter { it.isNotEmpty() }
+        if (clean.isEmpty()) prefs.remove(KEY_TOK_SEARCH_HISTORY)
+        else prefs[KEY_TOK_SEARCH_HISTORY] = clean.joinToString("\n")
+    }
+
+    /** Günlük ekran süresi sınırı (dakika); 0 = kapalı. */
+    val tokDailyLimitMin: Flow<Int> = context.dataStore.data.map { it[KEY_TOK_DAILY_LIMIT] ?: 0 }
+    suspend fun setTokDailyLimitMin(value: Int) = edit { it[KEY_TOK_DAILY_LIMIT] = value.coerceAtLeast(0) }
+
+    /** Mola hatırlatıcısı aralığı (dakika); 0 = kapalı. */
+    val tokBreakEveryMin: Flow<Int> = context.dataStore.data.map { it[KEY_TOK_BREAK_EVERY] ?: 0 }
+    suspend fun setTokBreakEveryMin(value: Int) = edit { it[KEY_TOK_BREAK_EVERY] = value.coerceAtLeast(0) }
+
+    /** Sınırı değiştirmek için istenen PIN'in özeti (`hashScreenTimePin`); boş = PIN yok. */
+    val tokLimitPinHash: Flow<String> = context.dataStore.data.map { it[KEY_TOK_LIMIT_PIN].orEmpty() }
+    suspend fun setTokLimitPinHash(value: String) = edit { prefs ->
+        if (value.isEmpty()) prefs.remove(KEY_TOK_LIMIT_PIN) else prefs[KEY_TOK_LIMIT_PIN] = value
+    }
+
+    /** O günün Tok dakikası; [day] `yyyy-MM-dd`. */
+    suspend fun tokMinutes(day: String): Int = context.dataStore.data.first()[tokMinutesKey(day)] ?: 0
+
+    /** O günün dakikasını yazar ve başka günlerin anahtarlarını temizler (yalnız bugün tutulur). */
+    suspend fun setTokMinutes(day: String, minutes: Int) = edit { prefs ->
+        val keep = tokMinutesKey(day)
+        prefs.asMap().keys
+            .filter { it.name.startsWith("tok_minutes_") && it.name != keep.name }
+            .forEach { prefs.remove(it) }
+        prefs[keep] = minutes.coerceAtLeast(0)
     }
 }
 

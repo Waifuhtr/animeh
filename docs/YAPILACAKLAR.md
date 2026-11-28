@@ -21,5 +21,23 @@
 ## Kurulumda yapılacak (0.6.5 eklentisi)
 - Entegrasyonlar sayfasında "Kaydederken oda kurallarını Firebase'e yükle" işaretlenip kaydedilmeli; yoksa tepkiler, ortak reklam arası ve "Hazır mısın?" çalışmaz.
 
+## AnimehTok (TikTok güncellemesi — 0.7.0)
+
+### Tamamlananlar
+- [x] Faz A: `TokShell` (5 sekmeli alt çubuk), akış katmanı, uzun basma menüsü, hareket hakemi (`TokGestureArbiter`), TikTok yorum yaprağı, Keşfet ızgarası ve sekmeli arama.
+- [x] Faz B: `NotificationQueue` (WP-Cron + yanıt sonrası drenaj), `ShortsSchema` v4, `everyone`/`friends`/`self` gizlilik, hayalet bağlantı (`/tok/` + `tok-ghost`), filigransız indirme, iki yönlü engelleme, şikâyet kuyruğu + admin Şikâyetler sekmesi (hedef önizlemeli), profil kütüphanesi (koleksiyonlar `contains`, oynatma listeleri, sabitlenmiş videolar, beğenilenler, profil görüntülemeleri), yorum sabitleme/beğenmeme/`@bahsetme`, cihaz içi taslaklar (Room v5) ve planlı yayın (`publish_at` + 10 dk WP-Cron).
+- [x] Faz C: `WatchEventQueue` (Room `tok_watch_events` → `POST /shorts/events`), `ShortsFeedRanker` (10 dk transient), İlgilenmiyorum, anahtar kelime filtreleri, akışı sıfırla, Arkadaşlar akışı (+ öneriler), izleme geçmişi ve ekran süresi kapısı (`TokScreenTimeGate`).
+- [x] Faz D: Gelen kutusu tür filtreleri (`all|likes|comments|mentions|followers`) ve yeni bildirim türleri.
+- [x] Faz E: CameraX çoklu klip kamera, Media3 Transformer düzenleyici (metin/çıkartma/filtre/kapak), ses yeniden kullanımı (`sound_id`), seslendirme ve Stitch (`stitch_of`).
+- [x] Faz F1 belgeleri: `docs/10-animehtok.md`, `docs/04-backend-api.md`, `docs/05-android-app.md`, `docs/YAPILACAKLAR.md`, `wordpress-plugin/animeh/readme.txt`.
+
+### Açık kalanlar
+- [ ] Kamera, Stitch ve Media3 Transformer akışları gerçek telefonda denenmeli.
+- [ ] App Links (`https://<alan>/tok/*`) için release APK'sinin SHA-256 parmak izi Entegrasyonlar ekranına girilmeli.
+- [ ] `tok-ghost` klasörünün canlı site köküne (`tok/`) kurulması (Entegrasyonlar'daki düğmeyle, kullanıcı onayıyla).
+- [ ] `ShortsFeedRanker` sıralayıcısının canlı sunucu yükü (CPU, SQL ve 10 dk transient isabet oranı) izlenmeli.
+- [ ] `SOUND_OFF`, `STITCH_OFF` ve `BAD_SCHEDULE` hata yolları için duman testi yok — eklenmeli.
+
 ## Bilinçli olarak yapılmayan
 - Alt menüde "Ana Sayfa"nın iki satıra bölünmesi yalnızca "Yönetim" sekmesi olan yönetici/moderatörlerde oluyor; normal kullanıcılarda sorun yok.
+- AnimehTok kapsam dışı bırakılanlar: Düet, doğrudan mesajlar (DM), paylaşım yaprağı/Open Graph, filigran, CANLI yayın, AR yüz efektleri, otomatik altyazı (ASR) ve sesli/GIF yorum (`docs/10-animehtok.md` §15).

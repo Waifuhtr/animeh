@@ -16,6 +16,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 
 require_once __DIR__ . '/src/Storage/Schema.php';
 require_once __DIR__ . '/src/Storage/CatalogSchema.php';
+require_once __DIR__ . '/src/Storage/ShortsFeedSchema.php';
 require_once __DIR__ . '/src/Storage/FontRepository.php';
 require_once __DIR__ . '/src/Support/FontFile.php';
 
@@ -38,6 +39,7 @@ if ( is_dir( $animeh_font_dir ) ) {
 \Animeh\Storage\Schema::drop();
 \Animeh\Storage\CatalogSchema::drop();
 \Animeh\Storage\ShortsSchema::drop();
+\Animeh\Storage\ShortsFeedSchema::drop();
 
 delete_option( 'animeh_test_presets' );
 delete_option( 'animeh_settings' );
@@ -45,6 +47,8 @@ delete_option( 'animeh_storage' );
 delete_option( 'animeh_snapshot_status' );
 delete_option( 'animeh_migration_handoff' );
 delete_option( 'animeh_registration_open' );
+delete_option( 'animeh_email_verification' );
+delete_option( 'animeh_mail_from' );
 delete_option( 'animeh_tenrai' );
 delete_option( 'animeh_tmdb' );
 delete_option( 'animeh_firebase' );

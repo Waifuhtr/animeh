@@ -312,6 +312,21 @@
     <string name="report_own">Kendi eleştirini şikâyet edemezsin.</string>
 
     <!-- A suspended or banned account -->
+    <string name="error_email_unverified">E-posta adresini doğrulaman gerekiyor.</string>
+    <string name="verify_title">E-postanı doğrula</string>
+    <string name="verify_body">%1$s adresine 6 haneli bir kod gönderdik. Hesabını açmak için kodu gir.</string>
+    <string name="verify_body_no_email">E-posta adresine 6 haneli bir kod gönderdik. Hesabını açmak için kodu gir.</string>
+    <string name="verify_code_label">Doğrulama kodu</string>
+    <string name="verify_submit">Doğrula</string>
+    <string name="verify_resend">Kodu tekrar gönder</string>
+    <string name="verify_resend_wait">Tekrar gönder (%1$d sn)</string>
+    <string name="verify_resent">Yeni kod gönderildi.</string>
+    <string name="verify_spam_hint">E-posta gelmediyse spam/gereksiz klasörüne de bak. Kod 30 dakika geçerlidir.</string>
+    <string name="verify_cancel">Vazgeç</string>
+    <string name="tok_sound_rename">Sesi yeniden adlandır</string>
+    <string name="tok_sound_name">Sesin adı</string>
+    <string name="tok_sound_rename_hint">Bu ad, bu sesi kullanan bütün videolarda görünür.</string>
+    <string name="tok_sound_renamed">Sesin adı değiştirildi.</string>
     <string name="error_banned">Hesabın kapatıldı.</string>
     <string name="banned_title">Hesabın askıya alındı</string>
     <string name="banned_permanent">Hesabın kalıcı olarak kapatıldı.</string>

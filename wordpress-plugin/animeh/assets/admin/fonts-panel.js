@@ -46,10 +46,14 @@ export class FontsPanel {
         <section class="animeh-card" id="animeh-wanted-card" hidden>
           <h2>İstenen Fontlar <span class="animeh-count" id="animeh-wanted-count"></span></h2>
           <p class="animeh-hint">
-            Altyazıların istediği ama burada bulunmayan aileler. Uygulama bir bölümü oynatırken
-            bunları bildiriyor. Dosya adının birebir aynı olması gerekmiyor — "Sans" istenmişse
-            <code>sans-test.ttf</code> de cevap verir, kalın hali istenmişse ailenin kendisi yeter.
+            Altyazıların istediği ama burada bulunmayan aileler. Altyazı eklendiği anda taranıyor:
+            altyazının içine gömülü fontlar ve Google Fonts ya da Font Squirrel'da birebir aynı adla bulunanlar kendiliğinden
+            ekleniyor; burada kalanlar elle yüklenmesi gerekenler. Dosya adının birebir aynı olması
+            gerekmiyor — "Sans" istenmişse <code>sans-test.ttf</code> de cevap verir.
           </p>
+          <div class="animeh-row">
+            <button type="button" class="button" id="animeh-wanted-fetch">Google Fonts ve Font Squirrel'da yeniden ara</button>
+          </div>
           <table class="widefat striped animeh-table">
             <thead>
               <tr>
@@ -94,9 +98,11 @@ export class FontsPanel {
       wantedCard: byId('animeh-wanted-card'),
       wantedRows: byId('animeh-wanted-rows'),
       wantedCount: byId('animeh-wanted-count'),
+      wantedFetch: byId('animeh-wanted-fetch'),
     }
 
     this.#els.upload.addEventListener('click', () => void this.#upload())
+    this.#els.wantedFetch.addEventListener('click', () => void this.#fetchWanted())
   }
 
   async #load() {
@@ -142,6 +148,29 @@ export class FontsPanel {
         return row
       }),
     )
+  }
+
+  async #fetchWanted() {
+    this.#els.wantedFetch.disabled = true
+    this.#showError('')
+    this.#setStatus('Font arşivlerinde aranıyor…')
+    try {
+      const result = await this.#api.fetchWantedFonts()
+      this.#fonts = result.fonts ?? this.#fonts
+      this.#wanted = result.wanted ?? []
+      this.#renderRows()
+      this.#renderWanted()
+      const parts = []
+      if (result.fetched?.length) parts.push(`${result.fetched.length} font eklendi: ${result.fetched.join(', ')}`)
+      if (result.missing?.length) parts.push(`${result.missing.length} tanesi iki arşivde de yok, elle yüklenmeli`)
+      if (result.failed?.length) parts.push(`${result.failed.length} tanesi denenemedi, sonra tekrar deneyin`)
+      this.#setStatus(parts.join(' · ') || 'Aranacak eksik font yok.')
+    } catch (error) {
+      this.#setStatus('')
+      this.#showError(describeError(error))
+    } finally {
+      this.#els.wantedFetch.disabled = false
+    }
   }
 
   async #forget(entry) {

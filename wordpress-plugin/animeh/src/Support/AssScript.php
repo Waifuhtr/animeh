@@ -177,6 +177,93 @@ final class AssScript {
 	}
 
 	/**
+	 * Fonts carried inside the script's own `[Fonts]` section.
+	 *
+	 * Aegisub can attach a font to the script itself: a `fontname: x_0.ttf`
+	 * line followed by the file in the SSA encoding — every character is six
+	 * bits offset by 33, four characters to three bytes, with a short final
+	 * group. The same decoding libass does (`decode_font` in ass.c).
+	 *
+	 * The name on the `fontname:` line is the file name, not the family; the
+	 * family comes from the font's own name table once it is stored.
+	 *
+	 * @param string $content Script contents.
+	 * @return array<int, array{name: string, bytes: string}>
+	 */
+	public static function embedded_fonts( string $content ): array {
+		$fonts   = array();
+		$name    = null;
+		$encoded = '';
+
+		$flush = static function () use ( &$fonts, &$name, &$encoded ): void {
+			if ( null !== $name && '' !== $encoded ) {
+				$bytes = self::decode_embedded( $encoded );
+				if ( '' !== $bytes ) {
+					$fonts[] = array(
+						'name'  => $name,
+						'bytes' => $bytes,
+					);
+				}
+			}
+			$name    = null;
+			$encoded = '';
+		};
+
+		foreach ( self::section( $content, array( 'fonts' ) ) as $line ) {
+			// The encoding's alphabet includes ':', so only the exact prefix
+			// marks a new file — the same test libass makes.
+			if ( 0 === strncasecmp( ltrim( $line ), 'fontname:', 9 ) ) {
+				$flush();
+				$name = trim( substr( ltrim( $line ), 9 ) );
+				continue;
+			}
+			if ( null !== $name ) {
+				$encoded .= trim( $line );
+			}
+		}
+		$flush();
+
+		return $fonts;
+	}
+
+	/**
+	 * Decode one SSA-encoded attachment.
+	 *
+	 * @param string $encoded The attachment's lines, concatenated.
+	 * @return string Decoded bytes, or '' when the data is not this encoding.
+	 */
+	public static function decode_embedded( string $encoded ): string {
+		$length = strlen( $encoded );
+		if ( 1 === $length % 4 ) {
+			// One trailing character cannot carry a byte: not this encoding.
+			return '';
+		}
+
+		$out = '';
+		for ( $i = 0; $i < $length; $i += 4 ) {
+			$group = array();
+			for ( $j = 0; $j < 4 && $i + $j < $length; $j++ ) {
+				$value = ord( $encoded[ $i + $j ] ) - 33;
+				if ( $value < 0 || $value > 63 ) {
+					return '';
+				}
+				$group[] = $value;
+			}
+
+			$count = count( $group );
+			$out  .= chr( ( ( $group[0] << 2 ) | ( $group[1] >> 4 ) ) & 0xFF );
+			if ( $count > 2 ) {
+				$out .= chr( ( ( ( $group[1] & 0x0F ) << 4 ) | ( $group[2] >> 2 ) ) & 0xFF );
+			}
+			if ( $count > 3 ) {
+				$out .= chr( ( ( ( $group[2] & 0x03 ) << 6 ) | $group[3] ) & 0xFF );
+			}
+		}
+
+		return $out;
+	}
+
+	/**
 	 * Lines belonging to the first matching section.
 	 *
 	 * @param string   $content Script contents.

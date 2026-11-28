@@ -36,7 +36,9 @@ class AuthInterceptor @Inject constructor(
         val needsToken = !path.endsWith("/auth/login") &&
             !path.endsWith("/auth/register") &&
             !path.endsWith("/auth/refresh") &&
-            !path.endsWith("/auth/password/forgot")
+            !path.endsWith("/auth/password/forgot") &&
+            !path.endsWith("/auth/verify-email") &&
+            !path.endsWith("/auth/verify-email/resend")
 
         if (needsToken) {
             sessionStore.accessToken()?.let { token ->

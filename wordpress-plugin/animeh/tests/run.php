@@ -288,5 +288,7 @@ function report(): int {
 }
 
 require_once __DIR__ . '/cases.php';
+require_once __DIR__ . '/tok_library_cases.php';
+require_once __DIR__ . '/feed_cases.php';
 
 exit( report() );

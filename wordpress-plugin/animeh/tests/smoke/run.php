@@ -27,11 +27,13 @@ use Animeh\Rest\MangaController;
 use Animeh\Rest\RewardsController;
 use Animeh\Rest\AppPage;
 use Animeh\Rest\ShortsController;
+use Animeh\Rest\ShortsSocialController;
 use Animeh\Storage\B2Client;
 use Animeh\Storage\StorageSettings;
 use Animeh\Storage\CatalogSchema;
 use Animeh\Storage\LeaderboardRepository;
 use Animeh\Storage\ShortsSchema;
+use Animeh\Storage\ShortsRepository;
 use Animeh\Storage\UserDataRepository;
 use Animeh\Storage\MangaBridge;
 
@@ -1058,6 +1060,99 @@ step(
 );
 
 step(
+	'gizlilik matrisi — hiçbir liste süzgeçsiz videoyu getirmiyor',
+	static function () use ( $wpdb ): void {
+		$repo = new ShortsRepository();
+
+		$listings = array(
+			'for_you'       => static fn() => $repo->for_you( 5, 10, 0 ),
+			'following'     => static fn() => $repo->following_feed( 5, 10, 0 ),
+			'by_user'       => static fn() => $repo->by_user( 7, 10, 0, false, 5 ),
+			'by_tag'        => static fn() => $repo->by_tag( 'anime', 10, 0, 5 ),
+			'search'        => static fn() => $repo->search( 'klip', 10, 0, 5 ),
+			'explore'       => static fn() => $repo->explore( 10, 0, 5 ),
+		);
+
+		foreach ( $listings as $name => $run ) {
+			$wpdb->queries = array();
+			$wpdb->rows    = array( 'shorts' => array() );
+
+			try {
+				$run();
+			} catch ( Throwable $e ) {
+				// A missing fake row is fine; the SQL is what is being read.
+			}
+
+			$sql = implode( "\n", array_map( 'strval', $wpdb->queries ) );
+
+			if ( ! str_contains( $sql, 'privacy' ) ) {
+				throw new RuntimeException( "{$name} sorgusunda gizlilik koşulu yok" );
+			}
+		}
+
+		$wpdb->queries = array();
+		$repo->tag_summary( 'anime', 5 );
+		$repo->trending_tags( 20, 5 );
+		$repo->search_tags( 'ani', 20, 5 );
+
+		$sql = implode( "\n", array_map( 'strval', $wpdb->queries ) );
+		if ( ! str_contains( $sql, 'privacy' ) ) {
+			throw new RuntimeException( 'etiket sayaçlarında gizlilik koşulu yok' );
+		}
+
+		$wpdb->queries = array();
+		$wpdb->rows    = array( 'shorts' => array() );
+	}
+);
+
+step(
+	'gizlilik matrisi — private video sahibinden başkasına 404',
+	static function () use ( $wpdb ): void {
+		$repo = new ShortsRepository();
+		$row  = animeh_short_row(
+			array(
+				'user_id'   => 7,
+				'privacy'   => 'private',
+				'publish_at' => null,
+			)
+		);
+
+		$wpdb->rows = array( 'shorts' => array( $row ) );
+		if ( null !== $repo->find( 5, 0 ) ) {
+			throw new RuntimeException( 'çıkış yapmış ziyaretçi private videoyu gördü' );
+		}
+
+		$wpdb->rows = array( 'shorts' => array( $row ) );
+		if ( null !== $repo->find( 5, 3 ) ) {
+			throw new RuntimeException( 'başka kullanıcı private videoyu gördü' );
+		}
+
+		$wpdb->rows = array( 'shorts' => array( $row ) );
+		if ( null === $repo->find( 5, 7 ) ) {
+			throw new RuntimeException( 'sahibi kendi private videosunu göremedi' );
+		}
+
+		// followers: the fake follows table answers nothing, so a stranger
+		// must not see it; the owner still must.
+		$followers = animeh_short_row( array( 'user_id' => 7, 'privacy' => 'followers', 'publish_at' => null ) );
+		$wpdb->rows = array( 'shorts' => array( $followers ) );
+		if ( null !== $repo->find( 5, 3 ) ) {
+			throw new RuntimeException( 'takip etmeyen followers videosunu gördü' );
+		}
+
+		// Scheduled: not before its time, not even to the owner? — the owner
+		// may preview it, nobody else may.
+		$later = animeh_short_row( array( 'user_id' => 7, 'privacy' => 'public', 'publish_at' => gmdate( 'Y-m-d H:i:s', time() + 3600 ) ) );
+		$wpdb->rows = array( 'shorts' => array( $later ) );
+		if ( null !== $repo->find( 5, 3 ) ) {
+			throw new RuntimeException( 'zamanlanmış video vaktinden önce başkasına göründü' );
+		}
+
+		$wpdb->rows = array();
+	}
+);
+
+step(
 	'GET /shorts/{id}',
 	static function () use ( $wpdb ): void {
 		$wpdb->rows = array( 'shorts' => array( animeh_short_row() ) );
@@ -1066,6 +1161,13 @@ step(
 
 		if ( $response instanceof WP_Error ) {
 			throw new RuntimeException( $response->get_error_code() . ': ' . $response->get_error_message() );
+		}
+
+		$data = $response->get_data();
+		foreach ( array( 'id', 'slug', 'video_url', 'cover_url', 'creator', 'like_count', 'pinned', 'pinned_at' ) as $field ) {
+			if ( ! array_key_exists( $field, $data ) ) {
+				throw new RuntimeException( 'eksik alan: ' . $field );
+			}
 		}
 
 		$wpdb->rows = array();
@@ -1426,6 +1528,43 @@ step(
 	}
 );
 
+step(
+	'beğeni bildirimi istekten çıkmadan kuyruğa yazılıyor',
+	static function () use ( $wpdb ): void {
+		// The request used to wait on Firebase. Now it writes a row and the
+		// drain after the response sends it: no HTTP inside the request at all.
+		$wpdb->rows   = array( 'shorts' => array( animeh_short_row( array( 'id' => 5, 'user_id' => 9 ) ) ) );
+		$wpdb->writes = array();
+		animeh_http_reset();
+		$GLOBALS['__viewer'] = 7;
+
+		( new ShortsController() )->like( new WP_REST_Request( array( 'id' => 5 ) ) );
+
+		$GLOBALS['__viewer'] = 0;
+
+		$queued = array();
+		foreach ( $wpdb->writes as $write ) {
+			if ( str_contains( (string) ( $write[1] ?? '' ), 'notify_queue' ) ) {
+				$queued[] = $write;
+			}
+		}
+
+		if ( array() === $queued ) {
+			throw new RuntimeException( 'beğeni kuyruğa yazılmadı' );
+		}
+
+		if ( 9 !== (int) ( $queued[0][2]['to_user'] ?? 0 ) ) {
+			throw new RuntimeException( 'bildirim videonun sahibine yazılmadı' );
+		}
+
+		if ( array() !== $GLOBALS['__http_log'] ) {
+			throw new RuntimeException( 'istek içinde ağa çıkıldı' );
+		}
+
+		$wpdb->rows = array();
+	}
+);
+
 echo "\nDepolamaya ulaşamamak\n";
 
 step(
@@ -1646,6 +1785,218 @@ step(
 		}
 	}
 );
+
+/* ── AnimehTok: slug, repost, indirme, engelleme (B3–B5) ───────────── */
+
+echo "\nAnimehTok sosyal uçları\n";
+
+step(
+	'slug ile video bulunuyor, bilinmeyen slug 404',
+	static function () use ( $wpdb ): void {
+		$wpdb->rows = array( 'shorts' => array( animeh_short_row() ) );
+
+		$controller = new ShortsSocialController();
+		$response   = $controller->by_slug( new WP_REST_Request( array( 'slug' => 'dans-7' ) ) );
+
+		if ( $response instanceof WP_Error ) {
+			throw new RuntimeException( $response->get_error_code() . ': ' . $response->get_error_message() );
+		}
+
+		$data = $response->get_data();
+
+		if ( 5 !== (int) $data['id'] || 'dans-7' !== (string) $data['slug'] ) {
+			throw new RuntimeException( 'slug yanıtı yanlış videoyu döndürdü' );
+		}
+
+		if ( ! array_key_exists( 'pinned', $data ) || ! array_key_exists( 'pinned_at', $data )
+			|| false !== $data['pinned'] || null !== $data['pinned_at'] ) {
+			throw new RuntimeException( 'sabitleme alanları yanıtta yok' );
+		}
+
+		$wpdb->rows = array();
+		$missing    = $controller->by_slug( new WP_REST_Request( array( 'slug' => 'yok-boyle' ) ) );
+
+		if ( ! $missing instanceof WP_Error || 404 !== (int) ( $missing->get_error_data()['status'] ?? 0 ) ) {
+			throw new RuntimeException( 'bilinmeyen slug 404 vermedi' );
+		}
+	}
+);
+
+step(
+	'repost ekliyor, yazamayınca eklemiyor, geri alıyor',
+	static function () use ( $wpdb ): void {
+		$wpdb->rows   = array();
+		$wpdb->writes = array();
+
+		$repo = new ShortsRepository();
+
+		if ( ! $repo->repost( 5, 9 ) ) {
+			throw new RuntimeException( 'repost eklenmedi' );
+		}
+
+		$last = end( $wpdb->writes );
+		if ( ! is_array( $last ) || 'insert' !== $last[0] || ShortsSchema::reposts() !== $last[1]
+			|| 5 !== (int) $last[2]['short_id'] || 9 !== (int) $last[2]['user_id'] ) {
+			throw new RuntimeException( 'repost satırı yanlış yazıldı' );
+		}
+
+		$wpdb->fail_insert = 'Duplicate entry';
+		if ( $repo->repost( 5, 9 ) ) {
+			throw new RuntimeException( 'yinelenen repost eklendi sayıldı' );
+		}
+		$wpdb->fail_insert = '';
+
+		if ( ! $repo->unrepost( 5, 9 ) ) {
+			throw new RuntimeException( 'repost geri alınamadı' );
+		}
+	}
+);
+
+step(
+	'indirme kapalıysa 403, depo yoksa 503, açıksa imzalı adres',
+	static function () use ( $wpdb ): void {
+		$controller = new ShortsController();
+
+		$wpdb->rows = array( 'shorts' => array( animeh_short_row( array( 'allow_download' => 0 ) ) ) );
+		$off        = $controller->download( new WP_REST_Request( array( 'id' => 5 ) ) );
+
+		if ( ! $off instanceof WP_Error || 403 !== (int) ( $off->get_error_data()['status'] ?? 0 ) ) {
+			throw new RuntimeException( 'kapalı indirme 403 vermedi' );
+		}
+
+		$wpdb->rows = array( 'shorts' => array( animeh_short_row( array( 'allow_download' => 1 ) ) ) );
+		unset( $GLOBALS['__options']['animeh_storage'] );
+
+		$bare = $controller->download( new WP_REST_Request( array( 'id' => 5 ) ) );
+
+		if ( ! $bare instanceof WP_Error || 503 !== (int) ( $bare->get_error_data()['status'] ?? 0 ) ) {
+			throw new RuntimeException( 'depo yokken indirme 503 vermedi' );
+		}
+
+		$GLOBALS['__options']['animeh_storage'] = array(
+			'region'   => 'us-west-004',
+			'bucket'   => 'animeh-media',
+			'endpoint' => 's3.us-west-004.backblazeb2.com',
+			'key_id'   => 'k',
+			'secret'   => 's',
+		);
+
+		$ok = $controller->download( new WP_REST_Request( array( 'id' => 5 ) ) );
+
+		if ( $ok instanceof WP_Error ) {
+			throw new RuntimeException( $ok->get_error_code() . ': ' . $ok->get_error_message() );
+		}
+
+		$data = $ok->get_data();
+
+		if ( '' === (string) ( $data['url'] ?? '' ) || 'animeh-5.mp4' !== (string) ( $data['filename'] ?? '' ) ) {
+			throw new RuntimeException( 'indirme yanıtı adres ya da dosya adı taşımıyor' );
+		}
+
+		unset( $GLOBALS['__options']['animeh_storage'] );
+	}
+);
+
+step(
+	'engelleme iki yönlü: gizlilik, liste, yorum ve takip',
+	static function () use ( $wpdb ): void {
+		$repo = new ShortsRepository();
+
+		$signed_in = $repo->visible_sql( 3 );
+		$anonymous = $repo->visible_sql( 0 );
+
+		if ( 2 !== substr_count( $signed_in, ShortsSchema::follows() ) ) {
+			throw new RuntimeException( 'arkadaş koşulu iki yönlü takip değil' );
+		}
+		if ( false !== strpos( $anonymous, 'NOT IN' ) ) {
+			throw new RuntimeException( 'çıkış yapmış izleyiciye blok filtresi eklendi' );
+		}
+		if ( false === strpos( $signed_in, ShortsSchema::blocks() ) ) {
+			throw new RuntimeException( 'giriş yapmış izleyiciye blok filtresi eklenmedi' );
+		}
+
+		// Block writes the row and drops the follow in both directions.
+		$wpdb->rows   = array();
+		$wpdb->writes = array();
+
+		if ( ! $repo->block( 3, 7 ) ) {
+			throw new RuntimeException( 'engel yazılmadı' );
+		}
+
+		$wrote = false;
+		foreach ( $wpdb->writes as $write ) {
+			if ( is_array( $write ) && 'insert' === $write[0] && ShortsSchema::blocks() === $write[1]
+				&& 3 === (int) $write[2]['blocker_id'] && 7 === (int) $write[2]['blocked_id'] ) {
+				$wrote = true;
+			}
+		}
+		if ( ! $wrote ) {
+			throw new RuntimeException( 'blok satırı iki hesabı taşımıyor' );
+		}
+
+		$wpdb->next_var = 1;
+
+		try {
+			if ( ! $repo->blocked_between( 3, 7 ) || ! $repo->blocked_between( 7, 3 ) ) {
+				throw new RuntimeException( 'engel iki yönde okunmadı' );
+			}
+
+			$row = animeh_short_row();
+
+			if ( $repo->visible_to( $row, 3 ) ) {
+				throw new RuntimeException( 'engellenen hesap videoyu görmeye devam etti' );
+			}
+			if ( ! $repo->visible_to( $row, 7 ) ) {
+				throw new RuntimeException( 'sahip kendi videosunu göremedi' );
+			}
+
+			$GLOBALS['__viewer'] = 3;
+
+			$followed = ( new ShortsController() )->follow( new WP_REST_Request( array( 'id' => 7 ) ) );
+
+			if ( ! $followed instanceof WP_Error || 'BLOCKED' !== $followed->get_error_code()
+				|| 403 !== (int) ( $followed->get_error_data()['status'] ?? 0 ) ) {
+				throw new RuntimeException( 'engelli hesap takip edebildi' );
+			}
+
+			$wpdb->rows   = array( 'shorts' => array( $row ) );
+			$commented    = ( new ShortsController() )->add_comment(
+				new WP_REST_Request( array( 'id' => 5, 'body' => 'merhaba' ) )
+			);
+
+			if ( ! $commented instanceof WP_Error || 'BLOCKED' !== $commented->get_error_code() ) {
+				throw new RuntimeException( 'engelli hesap yorum yazabildi' );
+			}
+
+			$wpdb->next_var = null;
+			$wpdb->rows     = array(
+				'short_blocks' => array( array( 'blocked_id' => 7, 'created_at' => '2026-11-27 10:00:00' ) ),
+			);
+
+			$list = ( new ShortsSocialController() )->blocked()->get_data();
+
+			if ( 1 !== count( $list['items'] ) || 7 !== (int) $list['items'][0]['user_id'] ) {
+				throw new RuntimeException( 'engellenenler listesi boş ya da yanlış' );
+			}
+		} finally {
+			$GLOBALS['__viewer'] = 0;
+			$wpdb->next_var      = null;
+		}
+
+		if ( ! $repo->unblock( 3, 7 ) ) {
+			throw new RuntimeException( 'engel kaldırılamadı' );
+		}
+	}
+);
+
+$wpdb->rows = array();
+$wpdb->writes = array();
+
+require __DIR__ . '/tok_library.php';
+
+require __DIR__ . '/tok_phase2.php';
+require __DIR__ . '/tok_feed.php';
+require __DIR__ . '/tok_phase3.php';
 
 echo "\n" . $passed . '/' . ( $passed + $failures ) . " kontrol geçti\n";
 

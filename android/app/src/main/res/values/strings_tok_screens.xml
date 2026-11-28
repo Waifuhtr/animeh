@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AnimehTok: profil, koleksiyon, oynatma listesi, geçmiş, gelen kutusu, keşfet, arama, ayarlar. -->
+<resources>
+    <!-- Profil (B7) -->
+    <string name="tok_profile_title">Profil</string>
+    <string name="tok_profile_following_btn">Takiptesin</string>
+    <string name="tok_profile_tab_videos">Videolar</string>
+    <string name="tok_profile_tab_private">Gizli</string>
+    <string name="tok_profile_tab_reposts">Yeniden paylaşılanlar</string>
+    <string name="tok_profile_tab_favorites">Favoriler</string>
+    <string name="tok_profile_tab_liked">Beğenilenler</string>
+    <string name="tok_profile_pinned">Sabitlendi</string>
+    <string name="tok_profile_pin">Sabitle</string>
+    <string name="tok_profile_unpin">Sabitlemeyi kaldır</string>
+    <string name="tok_profile_pin_limit">En çok 3 video sabitlenebilir</string>
+    <string name="tok_profile_pinned_done">Video sabitlendi.</string>
+    <string name="tok_profile_unpinned_done">Sabitleme kaldırıldı.</string>
+    <string name="tok_profile_more">Diğer seçenekler</string>
+    <string name="tok_profile_block">Engelle</string>
+    <string name="tok_profile_unblock">Engeli kaldır</string>
+    <string name="tok_profile_blocked_done">Kullanıcı engellendi.</string>
+    <string name="tok_profile_unblocked_done">Engel kaldırıldı.</string>
+    <string name="tok_profile_block_confirm_title">Kullanıcı engellensin mi?</string>
+    <string name="tok_profile_block_confirm_body">Bu kişi videolarını göremez, sana yorum yapamaz ve seni takip edemez.</string>
+    <string name="tok_profile_settings">Ayarlar</string>
+    <string name="tok_profile_drafts">Taslaklar</string>
+    <string name="tok_profile_empty_videos">Henüz video paylaşılmamış.</string>
+    <string name="tok_profile_empty_private">Gizli video yok.</string>
+    <string name="tok_profile_empty_reposts">Henüz yeniden paylaşılan video yok.</string>
+    <string name="tok_profile_empty_favorites">Henüz koleksiyon yok.</string>
+    <string name="tok_profile_empty_liked">Henüz beğenilen video yok.</string>
+    <string name="tok_profile_liked_private">Bu kullanıcının beğendiği videolar gizli.</string>
+    <string name="tok_profile_load_failed">Profil yüklenemedi.</string>
+    <string name="tok_profile_playlists_count">%d video</string>
+    <string name="tok_profile_video_actions">Video işlemleri</string>
+
+    <!-- Koleksiyonlar ve Oynatma Listeleri (B7) -->
+    <string name="tok_collection_title">Koleksiyon</string>
+    <string name="tok_collection_new">Yeni koleksiyon</string>
+    <string name="tok_collection_name_label">Koleksiyon adı</string>
+    <string name="tok_collection_name_hint">En çok 40 karakter</string>
+    <string name="tok_collection_name_empty">Koleksiyon adı boş olamaz.</string>
+    <string name="tok_collection_name_too_long">Koleksiyon adı en çok 40 karakter olabilir.</string>
+    <string name="tok_collection_public">Herkese açık</string>
+    <string name="tok_collection_private">Gizli</string>
+    <string name="tok_collection_rename">Adı değiştir</string>
+    <string name="tok_collection_delete">Koleksiyonu sil</string>
+    <string name="tok_collection_delete_title">Koleksiyon silinsin mi?</string>
+    <string name="tok_collection_delete_body">Koleksiyon kaldırılır; videolar silinmez.</string>
+    <string name="tok_collection_deleted">Koleksiyon silindi.</string>
+    <string name="tok_collection_updated">Koleksiyon güncellendi.</string>
+    <string name="tok_collection_created">Koleksiyon oluşturuldu.</string>
+    <string name="tok_collection_empty">Bu koleksiyonda henüz video yok.</string>
+    <string name="tok_collection_save_title">Koleksiyona kaydet</string>
+    <string name="tok_collection_added">Koleksiyona eklendi.</string>
+    <string name="tok_collection_removed">Koleksiyondan çıkarıldı.</string>
+    <string name="tok_collection_remove_item">Koleksiyondan çıkar</string>
+    <string name="tok_collection_count">%d video</string>
+    <string name="tok_playlist_title">Oynatma listesi</string>
+    <string name="tok_playlist_empty">Bu oynatma listesinde henüz video yok.</string>
+    <string name="tok_playlist_remove_item">Oynatma listesinden çıkar</string>
+    <string name="tok_playlist_removed">Oynatma listesinden çıkarıldı.</string>
+
+    <!-- İzleme Geçmişi (C3) -->
+    <string name="tok_history_title">İzleme geçmişi</string>
+    <string name="tok_history_clear">Geçmişi temizle</string>
+    <string name="tok_history_clear_title">İzleme geçmişi temizlensin mi?</string>
+    <string name="tok_history_clear_body">İzlediğin kısa videoların listesi kalıcı olarak silinir.</string>
+    <string name="tok_history_cleared">İzleme geçmişi temizlendi.</string>
+    <string name="tok_history_empty">Henüz izlediğin kısa video yok.</string>
+
+    <!-- Gelen Kutusu (D1) -->
+    <string name="tok_inbox_title">Gelen Kutusu</string>
+    <string name="tok_inbox_filter_all">Tümü</string>
+    <string name="tok_inbox_filter_likes">Beğeniler</string>
+    <string name="tok_inbox_filter_comments">Yorumlar</string>
+    <string name="tok_inbox_filter_mentions">Bahsetmeler</string>
+    <string name="tok_inbox_filter_followers">Takipçiler</string>
+    <string name="tok_inbox_empty">Bu filtrede henüz etkinlik yok.</string>
+    <string name="tok_inbox_note_mention">%1$s senden bahsetti.</string>
+    <string name="tok_inbox_note_repost">%1$s videonu yeniden paylaştı.</string>
+    <string name="tok_inbox_note_comment_reply">%1$s yorumuna yanıt verdi.</string>
+    <string name="tok_inbox_note_comment_like">%1$s yorumunu beğendi.</string>
+    <string name="tok_inbox_note_pin">%1$s yorumunu sabitledi.</string>
+    <string name="tok_inbox_note_scheduled_live">Zamanlanmış videon yayına girdi.</string>
+    <string name="tok_inbox_note_generic">%1$s videonla etkileşime geçti.</string>
+
+    <!-- Keşfet ve Arama (A6) -->
+    <string name="tok_explore_search_placeholder">Ara</string>
+    <string name="tok_explore_trending_section">Öne çıkan videolar</string>
+    <string name="tok_explore_see_all">Tümü</string>
+    <string name="tok_explore_empty">Keşfedilecek video bulunamadı.</string>
+    <string name="tok_search_tab_top">Popüler</string>
+    <string name="tok_search_tab_videos">Videolar</string>
+    <string name="tok_search_tab_users">Kullanıcılar</string>
+    <string name="tok_search_tab_sounds">Sesler</string>
+    <string name="tok_search_tab_tags">Etiketler</string>
+    <string name="tok_search_recent">Son aramalar</string>
+    <string name="tok_search_recent_clear">Temizle</string>
+    <string name="tok_search_empty">Sonuç bulunamadı.</string>
+    <string name="tok_search_clear">Aramayı temizle</string>
+    <string name="tok_search_followers_count">%1$s takipçi</string>
+    <string name="tok_search_sound_uses">%1$s video</string>
+
+    <!-- Ayarlar, Engellenenler, Anahtar Kelime Filtreleri (B5, C2, C3) -->
+    <string name="tok_settings_title">AnimehTok ayarları</string>
+    <string name="tok_settings_section_privacy">Gizlilik ve güvenlik</string>
+    <string name="tok_settings_section_content">İçerik ve akış</string>
+    <string name="tok_settings_section_wellbeing">Dijital denge ve taslaklar</string>
+    <string name="tok_settings_blocked">Engellenen hesaplar</string>
+    <string name="tok_settings_blocked_sub">Engellediğin kullanıcıları yönet</string>
+    <string name="tok_settings_keywords">Anahtar kelime filtreleri</string>
+    <string name="tok_settings_keywords_sub">Belirli kelimeleri içeren videoları gizle</string>
+    <string name="tok_settings_history">İzleme geçmişi</string>
+    <string name="tok_settings_history_sub">İzlediğin kısa videoları gör veya temizle</string>
+    <string name="tok_settings_screen_time">Ekran süresi</string>
+    <string name="tok_settings_screen_time_sub">Günlük sınır ve mola hatırlatıcısı</string>
+    <string name="tok_settings_drafts">Taslaklar</string>
+    <string name="tok_settings_drafts_sub">Cihazdaki tamamlanmamış videolar</string>
+    <string name="tok_settings_reset_feed">Akışı yenile</string>
+    <string name="tok_settings_reset_feed_sub">Senin İçin öneri tercihlerini sıfırla</string>
+    <string name="tok_settings_reset_feed_title">Akış yenilensin mi?</string>
+    <string name="tok_settings_reset_feed_body">Etiket ilgilerin ve "İlgilenmiyorum" seçimlerin sıfırlanır. Anahtar kelime filtrelerin ve izleme geçmişin korunur.</string>
+    <string name="tok_settings_reset_feed_done">Akış tercihlerin sıfırlandı.</string>
+    <string name="tok_settings_liked_public">Beğendiklerim herkese açık</string>
+    <string name="tok_settings_liked_public_sub">Profilini ziyaret edenler beğendiğin videoları görebilir</string>
+    <string name="tok_settings_profile_views">Profil görüntülemeleri</string>
+    <string name="tok_settings_profile_views_sub">Profilini kimlerin ziyaret ettiğini karşılıklı olarak gör</string>
+
+    <string name="tok_blocked_title">Engellenen hesaplar</string>
+    <string name="tok_blocked_empty">Engellediğin hesap yok.</string>
+    <string name="tok_blocked_unblock">Engeli kaldır</string>
+    <string name="tok_blocked_unknown_user">Kullanıcı #%d</string>
+
+    <string name="tok_keywords_title">Anahtar kelime filtreleri</string>
+    <string name="tok_keywords_hint">Gizlenecek kelime yaz…</string>
+    <string name="tok_keywords_add">Ekle</string>
+    <string name="tok_keywords_count">%1$d / %2$d filtre</string>
+    <string name="tok_keywords_empty">Henüz anahtar kelime filtresi yok.</string>
+    <string name="tok_keywords_desc">Bu kelimelerin geçtiği videolar Senin İçin akışında gösterilmez.</string>
+    <string name="tok_keywords_err_empty">Bir kelime yaz.</string>
+    <string name="tok_keywords_err_too_long">En çok 40 karakter olabilir.</string>
+    <string name="tok_keywords_err_limit">En çok 50 anahtar kelime ekleyebilirsin.</string>
+    <string name="tok_keywords_err_duplicate">Bu kelime zaten ekli.</string>
+    <string name="tok_keywords_added">Filtre eklendi.</string>
+    <string name="tok_keywords_removed">Filtre kaldırıldı.</string>
+
+    <!-- Ortak yardımcı -->
+    <string name="tok_common_retry">Tekrar dene</string>
+    <string name="tok_common_create">Oluştur</string>
+    <string name="tok_common_confirm">Onayla</string>
+    <string name="tok_common_back">Geri</string>
+    <string name="tok_common_load_failed">İçerik yüklenemedi.</string>
+
+    <!-- Stitch (E4) -->
+    <string name="tok_stitch_title">Stitch</string>
+    <string name="tok_stitch_disabled">Bu video için Stitch kapalı</string>
+    <string name="tok_stitch_disabled_body">İçerik üreticisi bu video için Stitch kullanımına izin vermiyor.</string>
+    <string name="tok_stitch_missing_video">Kaynak video yüklenemedi.</string>
+    <string name="tok_stitch_cut_hint">Kaynak videodan 1–5 saniyelik bir kesit seç</string>
+    <string name="tok_stitch_cut_range">%1$s – %2$s (%3$s)</string>
+    <string name="tok_stitch_preset_sec">%d sn</string>
+    <string name="tok_stitch_camera_pill">Stitch · %1$s</string>
+    <string name="tok_stitch_camera_pill_creator">Stitch @%1$s · %2$s</string>
+    <string name="tok_stitch_play_toggle">Oynat veya duraklat</string>
+
+    <!-- Moderasyon: Şikâyetler (B6) -->
+    <string name="tok_admin_tab_videos">Videolar</string>
+    <string name="tok_admin_tab_reports">Şikâyetler</string>
+    <string name="tok_admin_reports_open">Açık</string>
+    <string name="tok_admin_reports_closed">Kapalı</string>
+    <string name="tok_admin_reports_empty_open">Açık şikâyet bulunmuyor.</string>
+    <string name="tok_admin_reports_empty_closed">Kapalı şikâyet bulunmuyor.</string>
+    <string name="tok_admin_report_kind_short">Video</string>
+    <string name="tok_admin_report_kind_comment">Yorum</string>
+    <string name="tok_admin_report_target_short_id">Video #%d</string>
+    <string name="tok_admin_report_target_comment_id">Yorum #%d</string>
+    <string name="tok_admin_report_comment_no_preview">Yorum içeriği önizlenemiyor</string>
+    <string name="tok_admin_report_target_deleted">Hedef içerik silinmiş</string>
+    <string name="tok_admin_report_by">Şikâyet eden: %1$s</string>
+    <string name="tok_admin_report_dismiss">Yoksay</string>
+    <string name="tok_admin_report_remove">Kaldır</string>
+    <string name="tok_admin_report_status_dismissed">Yoksayıldı</string>
+    <string name="tok_admin_report_status_removed">Kaldırıldı</string>
+    <string name="tok_admin_report_dismissed_done">Şikâyet yoksayıldı.</string>
+    <string name="tok_admin_report_removed_done">İçerik kaldırıldı.</string>
+    <string name="tok_admin_report_remove_title">İçerik kaldırılsın mı?</string>
+    <string name="tok_admin_report_remove_short_body">Şikâyet edilen video kalıcı olarak silinir ve bu videoya ait tüm açık şikâyetler kapatılır.</string>
+    <string name="tok_admin_report_remove_comment_body">Şikâyet edilen yorum silinir ve bu yoruma ait tüm açık şikâyetler kapatılır.</string>
+    <string name="tok_report_reason_spam">Spam veya reklam</string>
+    <string name="tok_report_reason_nudity">Çıplaklık veya cinsel içerik</string>
+    <string name="tok_report_reason_violence">Şiddet veya zararlı içerik</string>
+    <string name="tok_report_reason_hate">Nefret söylemi</string>
+    <string name="tok_report_reason_harassment">Taciz veya zorbalık</string>
+    <string name="tok_report_reason_spoiler">Spoiler</string>
+    <string name="tok_report_reason_copyright">Telif hakkı ihlali</string>
+    <string name="tok_report_reason_other">Diğer</string>
+</resources>

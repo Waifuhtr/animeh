@@ -35,7 +35,13 @@ interface PublicApi {
     suspend fun login(@Body body: LoginRequest): Response<SessionDto>
 
     @POST("auth/register")
-    suspend fun register(@Body body: RegisterRequest): Response<SessionDto>
+    suspend fun register(@Body body: RegisterRequest): Response<RegisterResultDto>
+
+    @POST("auth/verify-email")
+    suspend fun verifyEmail(@Body body: VerifyEmailRequest): Response<SessionDto>
+
+    @POST("auth/verify-email/resend")
+    suspend fun resendCode(@Body body: ResendCodeRequest): Response<VerificationDto>
 
     @POST("auth/refresh")
     suspend fun refresh(@Body body: RefreshRequest): Response<SessionDto>
@@ -117,6 +123,7 @@ interface PublicApi {
         @Query("parent") parent: Long = 0,
         @Query("offset") offset: Int = 0,
         @Query("per_page") perPage: Int = 20,
+        @Query("sort") sort: String = "top",
     ): Response<ShortCommentListDto>
 
     @GET("shorts/tags/{tag}")
@@ -144,11 +151,77 @@ interface PublicApi {
     ): Response<ShortCreatorPageDto>
 
     @GET("shorts/search")
-    suspend fun searchShorts(@Query("q") query: String): Response<ShortSearchDto>
+    suspend fun searchShorts(
+        @Query("q") query: String,
+        // SÖZLEŞME BEKLİYOR (A6): type=top|videos|users|sounds|tags + offset
+        @Query("type") type: String = "top",
+        @Query("offset") offset: Int = 0,
+    ): Response<ShortSearchDto>
 
     /** A view counts whether or not anybody is signed in. */
     @POST("shorts/{id}/view")
     suspend fun countShortView(@Path("id") id: Long): Response<OkDto>
+
+    // SÖZLEŞME BEKLİYOR (A6)
+    @GET("shorts/explore")
+    suspend fun shortsExplore(): Response<ShortExploreDto>
+
+    // SÖZLEŞME BEKLİYOR (B3)
+    @GET("shorts/by-slug/{slug}")
+    suspend fun shortBySlug(@Path("slug") slug: String): Response<ShortDto>
+
+    // SÖZLEŞME BEKLİYOR (B3)
+    @GET("shorts/users/{id}/reposts")
+    suspend fun userRepostedShorts(
+        @Path("id") id: Long,
+        @Query("offset") offset: Int = 0,
+        @Query("per_page") perPage: Int = 21,
+    ): Response<ShortPageDto>
+
+    // SÖZLEŞME BEKLİYOR (B4)
+    @GET("shorts/{id}/download")
+    suspend fun shortDownload(@Path("id") id: Long): Response<ShortDownloadDto>
+
+    // SÖZLEŞME BEKLİYOR (C1): oturumsuz → yalnız view_count, oturumlu → izleme olayları
+    @POST("shorts/events")
+    suspend fun sendShortEvents(@Body body: ShortWatchEventsRequest): Response<OkDto>
+
+    /* ── AnimehTok B7 (sözleşme: 2026-11-27-tok-api-sozlesme-kutuphane.md) ── */
+
+    @GET("shorts/users/{id}/videos")
+    suspend fun userShortVideos(
+        @Path("id") id: Long,
+        @Query("offset") offset: Int = 0,
+        @Query("per_page") perPage: Int = 21,
+        @Query("visibility") visibility: String = "all",
+    ): Response<ShortPageDto>
+
+    @GET("shorts/users/{id}/liked")
+    suspend fun userLikedShorts(
+        @Path("id") id: Long,
+        @Query("offset") offset: Int = 0,
+        @Query("per_page") perPage: Int = 21,
+    ): Response<ShortLikedPageDto>
+
+    @GET("shorts/users/{id}/collections")
+    suspend fun userShortCollections(@Path("id") id: Long): Response<ShortCollectionListDto>
+
+    @GET("shorts/users/{id}/playlists")
+    suspend fun userShortPlaylists(@Path("id") id: Long): Response<ShortPlaylistListDto>
+
+    @GET("shorts/collections/{id}")
+    suspend fun shortCollection(
+        @Path("id") id: Long,
+        @Query("offset") offset: Int = 0,
+        @Query("per_page") perPage: Int = 21,
+    ): Response<ShortCollectionPageDto>
+
+    @GET("shorts/playlists/{id}")
+    suspend fun shortPlaylist(
+        @Path("id") id: Long,
+        @Query("offset") offset: Int = 0,
+        @Query("per_page") perPage: Int = 30,
+    ): Response<ShortPlaylistPageDto>
 
     @GET("announcements")
     suspend fun announcements(): Response<AnnouncementListDto>
@@ -192,6 +265,9 @@ interface PublicApi {
 }
 
 interface UserApi {
+
+    @POST("shorts/sounds/{id}/rename")
+    suspend fun renameShortSound(@Path("id") id: Long, @Body body: RenameSoundRequest): Response<ShortSoundEnvelopeDto>
 
     /** What friends watched and read in the last two weeks. */
     @GET("social/activity")
@@ -449,7 +525,10 @@ interface UserApi {
     suspend fun myShortStats(): Response<ShortStatsEnvelopeDto>
 
     @GET("me/shorts/notifications")
-    suspend fun myShortNotifications(): Response<ShortNotificationListDto>
+    suspend fun myShortNotifications(
+        // SÖZLEŞME BEKLİYOR (D1): kind=all|likes|comments|mentions|followers
+        @Query("kind") kind: String = "all",
+    ): Response<ShortNotificationListDto>
 
     @POST("me/shorts/notifications/seen")
     suspend fun markShortNotificationsSeen(): Response<ShortNotificationListDto>
@@ -459,6 +538,158 @@ interface UserApi {
 
     @POST("me/shorts/profile")
     suspend fun saveShortProfile(@Body body: ShortProfileRequest): Response<ShortCreatorDto>
+
+    /* ── AnimehTok B6 & B7 (sözleşme: 2026-11-27-tok-api-sozlesme-kutuphane.md) ── */
+
+    @POST("shorts/{id}/report")
+    suspend fun reportShort(
+        @Path("id") id: Long,
+        @Body body: ShortReportRequest,
+    ): Response<ShortReportSubmitDto>
+
+    @POST("shorts/comments/{id}/report")
+    suspend fun reportShortComment(
+        @Path("id") id: Long,
+        @Body body: ShortReportRequest,
+    ): Response<ShortReportSubmitDto>
+
+    @POST("shorts/{id}/pin")
+    suspend fun pinShort(@Path("id") id: Long): Response<ShortPinDto>
+
+    @DELETE("shorts/{id}/pin")
+    suspend fun unpinShort(@Path("id") id: Long): Response<ShortPinDto>
+
+    @GET("me/shorts/collections")
+    suspend fun myShortCollections(
+        @Query("short_id") shortId: Long? = null,
+    ): Response<ShortCollectionListDto>
+
+    @POST("me/shorts/collections")
+    suspend fun createShortCollection(@Body body: ShortCollectionCreateRequest): Response<ShortCollectionDto>
+
+    @PUT("me/shorts/collections/{id}")
+    suspend fun updateShortCollection(
+        @Path("id") id: Long,
+        @Body body: ShortCollectionUpdateRequest,
+    ): Response<ShortCollectionDto>
+
+    @DELETE("me/shorts/collections/{id}")
+    suspend fun deleteShortCollection(@Path("id") id: Long): Response<OkDto>
+
+    @POST("me/shorts/collections/{id}/items/{short}")
+    suspend fun addShortCollectionItem(
+        @Path("id") id: Long,
+        @Path("short") shortId: Long,
+    ): Response<ShortCollectionItemMutationDto>
+
+    @DELETE("me/shorts/collections/{id}/items/{short}")
+    suspend fun removeShortCollectionItem(
+        @Path("id") id: Long,
+        @Path("short") shortId: Long,
+    ): Response<ShortCollectionItemMutationDto>
+
+    @GET("me/shorts/playlists")
+    suspend fun myShortPlaylists(): Response<ShortPlaylistListDto>
+
+    @POST("me/shorts/playlists")
+    suspend fun createShortPlaylist(@Body body: ShortPlaylistCreateRequest): Response<ShortPlaylistDto>
+
+    @POST("me/shorts/playlists/{id}/items")
+    suspend fun addShortPlaylistItem(
+        @Path("id") id: Long,
+        @Body body: ShortPlaylistItemRequest,
+    ): Response<ShortPlaylistItemMutationDto>
+
+    @DELETE("me/shorts/playlists/{id}/items/{short}")
+    suspend fun removeShortPlaylistItem(
+        @Path("id") id: Long,
+        @Path("short") shortId: Long,
+    ): Response<ShortPlaylistItemMutationDto>
+
+    @POST("shorts/users/{id}/view-profile")
+    suspend fun recordShortProfileView(@Path("id") id: Long): Response<ShortProfileViewRecordDto>
+
+    @GET("me/shorts/profile-views")
+    suspend fun myShortProfileViews(
+        @Query("offset") offset: Int = 0,
+        @Query("per_page") perPage: Int = 30,
+    ): Response<ShortProfileViewsDto>
+
+    /* ── SÖZLEŞME BEKLİYOR: B3 / B5 / B8 / C2 / C3 ──────────────────── */
+
+    // SÖZLEŞME BEKLİYOR (B3)
+    @POST("shorts/{id}/repost")
+    suspend fun repostShort(@Path("id") id: Long): Response<ShortDto>
+
+    // SÖZLEŞME BEKLİYOR (B3)
+    @DELETE("shorts/{id}/repost")
+    suspend fun unrepostShort(@Path("id") id: Long): Response<ShortDto>
+
+    // SÖZLEŞME BEKLİYOR (B5)
+    @POST("shorts/users/{id}/block")
+    suspend fun blockShortUser(@Path("id") id: Long): Response<OkDto>
+
+    // SÖZLEŞME BEKLİYOR (B5)
+    @DELETE("shorts/users/{id}/block")
+    suspend fun unblockShortUser(@Path("id") id: Long): Response<OkDto>
+
+    // SÖZLEŞME BEKLİYOR (B5)
+    @GET("me/shorts/blocked")
+    suspend fun blockedShortUsers(): Response<ShortBlockedListDto>
+
+    // SÖZLEŞME BEKLİYOR (B8)
+    @POST("shorts/comments/{id}/pin")
+    suspend fun pinShortComment(@Path("id") id: Long): Response<ShortCommentDto>
+
+    // SÖZLEŞME BEKLİYOR (B8)
+    @DELETE("shorts/comments/{id}/pin")
+    suspend fun unpinShortComment(@Path("id") id: Long): Response<ShortCommentDto>
+
+    // SÖZLEŞME BEKLİYOR (B8)
+    @POST("shorts/comments/{id}/dislike")
+    suspend fun dislikeShortComment(@Path("id") id: Long): Response<ShortCommentDto>
+
+    // SÖZLEŞME BEKLİYOR (B8)
+    @DELETE("shorts/comments/{id}/dislike")
+    suspend fun undislikeShortComment(@Path("id") id: Long): Response<ShortCommentDto>
+
+    // SÖZLEŞME BEKLİYOR (B8)
+    @GET("shorts/users/suggest")
+    suspend fun suggestShortUsers(@Query("q") query: String): Response<ShortUserSuggestListDto>
+
+    // SÖZLEŞME BEKLİYOR (C2)
+    @POST("shorts/{id}/not-interested")
+    suspend fun markShortNotInterested(@Path("id") id: Long): Response<OkDto>
+
+    // SÖZLEŞME BEKLİYOR (C2)
+    @GET("me/shorts/keyword-filters")
+    suspend fun shortKeywordFilters(): Response<ShortKeywordFilterListDto>
+
+    // SÖZLEŞME BEKLİYOR (C2)
+    @POST("me/shorts/keyword-filters")
+    suspend fun addShortKeywordFilter(@Body body: ShortKeywordFilterRequest): Response<ShortKeywordFilterDto>
+
+    // SÖZLEŞME BEKLİYOR (C2)
+    @DELETE("me/shorts/keyword-filters")
+    suspend fun deleteShortKeywordFilter(
+        @Query("id") id: Long? = null,
+        @Query("keyword") keyword: String? = null,
+    ): Response<OkDto>
+
+    // SÖZLEŞME BEKLİYOR (C2)
+    @POST("me/shorts/feed/reset")
+    suspend fun resetShortFeed(): Response<OkDto>
+
+    // SÖZLEŞME BEKLİYOR (C3)
+    @GET("me/shorts/history")
+    suspend fun shortWatchHistory(
+        @Query("offset") offset: Int = 0,
+        @Query("per_page") perPage: Int = 21,
+    ): Response<ShortPageDto>
+
+    // SÖZLEŞME BEKLİYOR (C3)
+    @DELETE("me/shorts/history")
+    suspend fun clearShortWatchHistory(): Response<OkDto>
 }
 
 interface AdminApi {
@@ -490,6 +721,19 @@ interface AdminApi {
 
     @DELETE("admin/shorts/{id}")
     suspend fun adminDeleteShort(@Path("id") id: Long): Response<OkDto>
+
+    @GET("admin/shorts/reports")
+    suspend fun adminShortReports(
+        @Query("status") status: String = "open",
+        @Query("offset") offset: Int = 0,
+        @Query("per_page") perPage: Int = 30,
+    ): Response<AdminShortReportListDto>
+
+    @POST("admin/shorts/reports/{id}/resolve")
+    suspend fun resolveShortReport(
+        @Path("id") id: Long,
+        @Body body: ShortReportResolveRequest,
+    ): Response<ShortReportResolveDto>
 
     @GET("admin/dashboard")
     suspend fun dashboard(): Response<DashboardDto>
@@ -541,7 +785,7 @@ interface AdminApi {
     suspend fun createSource(
         @Path("episodeId") episodeId: Long,
         @Body body: AdminSourceRequest,
-    ): Response<AdminSourceListDto>
+    ): Response<AdminSourceSavedDto>
 
     @DELETE("admin/sources/{id}")
     suspend fun deleteSource(@Path("id") id: Long): Response<OkDto>
@@ -590,6 +834,9 @@ interface AdminApi {
 
     @DELETE("fonts/{id}")
     suspend fun deleteFont(@Path("id") id: Long): Response<OkDto>
+
+    @POST("fonts/wanted/fetch")
+    suspend fun fetchWantedFonts(): Response<FontFetchResultDto>
 
     @POST("storage/test")
     suspend fun testStorage(): Response<StorageTestDto>

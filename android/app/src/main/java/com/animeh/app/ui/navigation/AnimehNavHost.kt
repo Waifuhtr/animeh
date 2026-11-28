@@ -51,10 +51,25 @@ import com.animeh.app.ui.screens.profile.FrameShopScreen
 import com.animeh.app.ui.screens.profile.ProfileScreen
 import com.animeh.app.ui.screens.settings.SettingsScreen
 import com.animeh.app.ui.screens.admin.AdminShortsScreen
-import com.animeh.app.ui.screens.shorts.ShortCreatorScreen
+import com.animeh.app.ui.screens.shorts.TokShell
+import com.animeh.app.ui.screens.shorts.TokSingleFeed
+import com.animeh.app.ui.screens.shorts.profile.TokProfileScreen
+import com.animeh.app.ui.screens.shorts.profile.TokCollectionScreen
+import com.animeh.app.ui.screens.shorts.profile.TokPlaylistScreen
+import com.animeh.app.ui.screens.shorts.profile.TokWatchHistoryScreen
+import com.animeh.app.ui.screens.shorts.search.TokSearchScreen
+import com.animeh.app.ui.screens.shorts.search.TokExploreScreen
+import com.animeh.app.ui.screens.shorts.settings.TokSettingsScreen
+import com.animeh.app.ui.screens.shorts.settings.TokBlockedScreen
+import com.animeh.app.ui.screens.shorts.settings.TokKeywordFiltersScreen
+import com.animeh.app.ui.screens.shorts.theme.TokTab
+import com.animeh.app.ui.screens.shorts.create.TokCameraScreen
+import com.animeh.app.ui.screens.shorts.create.TokEditorScreen
+import com.animeh.app.ui.screens.shorts.create.TokDraftsScreen
+import com.animeh.app.ui.screens.shorts.create.TokStitchScreen
+import com.animeh.app.ui.screens.shorts.wellbeing.TokScreenTimeSettingsScreen
 import com.animeh.app.ui.screens.shorts.ShortNotificationsScreen
 import com.animeh.app.ui.screens.shorts.ShortProfileScreen
-import com.animeh.app.ui.screens.shorts.ShortSearchScreen
 import com.animeh.app.ui.screens.shorts.ShortSoundScreen
 import com.animeh.app.ui.screens.shorts.ShortTagScreen
 import com.animeh.app.ui.screens.shorts.ShortUploadScreen
@@ -78,6 +93,9 @@ fun AnimehApp(
     /** An anime a "new episode" notification was tapped for. */
     workId: Long? = null,
     onWorkHandled: () -> Unit = {},
+    /** An AnimehTok video slug from a /tok/ link. */
+    shortSlug: String? = null,
+    onShortHandled: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
     joinViewModel: RoomJoinViewModel = hiltViewModel(),
 ) {
@@ -175,6 +193,14 @@ fun AnimehApp(
         // notification crashed it on a cold start.
         awaitGraph(navController)
         navController.navigate(Routes.detail(id))
+    }
+
+    // A /tok/ link opens that one video, with the feed after it.
+    LaunchedEffect(shortSlug) {
+        val slug = shortSlug ?: return@LaunchedEffect
+        onShortHandled()
+        awaitGraph(navController)
+        navController.navigate(Routes.shortsSingle(slug))
     }
 
     if (offerShorts) {
@@ -361,21 +387,117 @@ fun AnimehApp(
             // Every one of these opens a video by id by dropping it into the
             // feed, so "open a short" is always the same screen and back
             // always goes where it came from.
-            val openShort: (Long) -> Unit = { navController.navigate(Routes.SHORTS) }
+            val openShort: (Long) -> Unit = { navController.navigate(Routes.shortsById(it)) }
+            val openList: () -> Unit = { navController.navigate(Routes.SHORTS_LIST_OPEN) }
 
             composable(Routes.ADMIN_SHORTS) {
                 AdminShortsScreen(onBack = { navController.popBackStack() })
             }
 
             composable(Routes.SHORTS) {
-                ShortsScreen(
+                TokShell(
+                    start = TokTab.Home,
+                    onExit = { navController.popBackStack() },
+                    navController = navController,
+                    myId = (authState as? AuthState.SignedIn)?.user?.id ?: 0L,
+                )
+            }
+
+            composable(
+                route = Routes.TOK_CAMERA_ROUTE,
+                arguments = listOf(navArgument("sound") { type = NavType.LongType; defaultValue = 0L }),
+            ) { entry ->
+                val sound = entry.arguments?.getLong("sound") ?: 0L
+                TokCameraScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenTag = { navController.navigate(Routes.shortsTag(it)) },
-                    onOpenSound = { navController.navigate(Routes.shortsSound(it)) },
-                    onOpenCreator = { navController.navigate(Routes.shortsCreator(it)) },
-                    onUpload = { navController.navigate(Routes.SHORTS_UPLOAD) },
+                    onGallery = {
+                        navController.navigate(Routes.SHORTS_UPLOAD) {
+                            popUpTo(Routes.TOK_CAMERA_ROUTE) { inclusive = true }
+                        }
+                    },
+                    onNext = { uri -> navController.navigate(Routes.tokEditor(uri, soundId = sound)) },
+                    soundId = sound.takeIf { it > 0L },
+                )
+            }
+
+            composable(
+                route = Routes.TOK_EDITOR,
+                arguments = listOf(
+                    navArgument("uri") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("draft") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("sound") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("stitch") { type = NavType.LongType; defaultValue = 0L },
+                ),
+            ) { entry ->
+                val sound = entry.arguments?.getLong("sound") ?: 0L
+                val stitch = entry.arguments?.getLong("stitch") ?: 0L
+                TokEditorScreen(
+                    videoUri = entry.arguments?.getString("uri").orEmpty(),
+                    draftId = entry.arguments?.getLong("draft")?.takeIf { it > 0L },
+                    onBack = { navController.popBackStack() },
+                    onNext = { out, _ -> navController.navigate(Routes.shortsUploadWith(out, sound, stitch)) },
+                )
+            }
+
+            composable(
+                route = Routes.TOK_STITCH,
+                arguments = listOf(navArgument("sourceId") { type = NavType.LongType }),
+            ) { entry ->
+                TokStitchScreen(
+                    sourceShortId = entry.arguments?.getLong("sourceId") ?: 0L,
+                    onBack = { navController.popBackStack() },
+                    onNext = { uri, source -> navController.navigate(Routes.tokEditor(uri, stitchOf = source)) },
+                )
+            }
+
+            composable(Routes.TOK_DRAFTS) {
+                TokDraftsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenDraft = { draft -> navController.navigate(Routes.tokEditor(draft.sourceUri, draft.id)) },
+                )
+            }
+
+            composable(Routes.TOK_SCREEN_TIME) {
+                TokScreenTimeSettingsScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(
+                route = Routes.SHORTS_UPLOAD_WITH,
+                arguments = listOf(
+                    navArgument("uri") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("sound") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("stitch") { type = NavType.LongType; defaultValue = 0L },
+                ),
+            ) { entry ->
+                ShortUploadScreen(
+                    onBack = { navController.popBackStack() },
+                    onUploaded = { navController.popBackStack(Routes.SHORTS, inclusive = false) },
+                    initialUri = entry.arguments?.getString("uri"),
+                    soundId = entry.arguments?.getLong("sound") ?: 0L,
+                    stitchOf = entry.arguments?.getLong("stitch") ?: 0L,
+                )
+            }
+
+            composable(
+                route = Routes.SHORTS_SINGLE,
+                arguments = listOf(navArgument("slug") { type = NavType.StringType }),
+            ) {
+                TokSingleFeed(navController = navController)
+            }
+
+            composable(
+                route = Routes.SHORTS_LIST,
+                arguments = listOf(navArgument("mode") { type = NavType.StringType; defaultValue = "list" }),
+            ) {
+                TokSingleFeed(navController = navController)
+            }
+
+            composable(Routes.SHORTS_EXPLORE) {
+                TokExploreScreen(
+                    onBack = { navController.popBackStack() },
                     onSearch = { navController.navigate(Routes.SHORTS_SEARCH) },
-                    onNotifications = { navController.navigate(Routes.SHORTS_NOTIFICATIONS) },
+                    onOpenTag = { navController.navigate(Routes.shortsTag(it)) },
+                    onOpenList = openList,
                 )
             }
 
@@ -398,12 +520,12 @@ fun AnimehApp(
             }
 
             composable(Routes.SHORTS_SEARCH) {
-                ShortSearchScreen(
+                TokSearchScreen(
                     onBack = { navController.popBackStack() },
                     onOpenTag = { navController.navigate(Routes.shortsTag(it)) },
                     onOpenSound = { navController.navigate(Routes.shortsSound(it)) },
                     onOpenCreator = { navController.navigate(Routes.shortsCreator(it)) },
-                    onOpenShort = openShort,
+                    onOpenList = openList,
                 )
             }
 
@@ -424,19 +546,74 @@ fun AnimehApp(
                 ShortSoundScreen(
                     onBack = { navController.popBackStack() },
                     onOpenShort = openShort,
+                    onUseSound = { navController.navigate(Routes.tokCamera(it)) },
                 )
             }
 
             composable(
                 route = Routes.SHORTS_CREATOR,
                 arguments = listOf(navArgument("creatorId") { type = NavType.StringType }),
-            ) {
-                ShortCreatorScreen(
+            ) { entry ->
+                val creatorId = entry.arguments?.getString("creatorId")?.toLongOrNull() ?: 0L
+                TokProfileScreen(
+                    userId = creatorId,
+                    isSelfTab = false,
                     onBack = { navController.popBackStack() },
-                    onOpenShort = openShort,
+                    onOpenList = openList,
                     onEditProfile = { navController.navigate(Routes.SHORTS_PROFILE) },
+                    onOpenCollection = { navController.navigate(Routes.tokCollection(it)) },
+                    onOpenPlaylist = { navController.navigate(Routes.tokPlaylist(it)) },
+                    onOpenSettings = { navController.navigate(Routes.TOK_SETTINGS) },
+                    onOpenDrafts = { navController.navigate(Routes.TOK_DRAFTS) },
                 )
             }
+
+            composable(
+                route = Routes.SHORTS_BY_ID,
+                arguments = listOf(navArgument("shortId") { type = NavType.StringType }),
+            ) {
+                TokSingleFeed(navController = navController)
+            }
+
+            composable(
+                route = Routes.TOK_COLLECTION,
+                arguments = listOf(navArgument("collectionId") { type = NavType.LongType }),
+            ) { entry ->
+                TokCollectionScreen(
+                    collectionId = entry.arguments?.getLong("collectionId") ?: 0L,
+                    onBack = { navController.popBackStack() },
+                    onOpenList = openList,
+                )
+            }
+
+            composable(
+                route = Routes.TOK_PLAYLIST,
+                arguments = listOf(navArgument("playlistId") { type = NavType.LongType }),
+            ) { entry ->
+                TokPlaylistScreen(
+                    playlistId = entry.arguments?.getLong("playlistId") ?: 0L,
+                    onBack = { navController.popBackStack() },
+                    onOpenList = openList,
+                )
+            }
+
+            composable(Routes.TOK_HISTORY) {
+                TokWatchHistoryScreen(onBack = { navController.popBackStack() }, onOpenList = openList)
+            }
+
+            composable(Routes.TOK_SETTINGS) {
+                TokSettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenBlocked = { navController.navigate(Routes.TOK_BLOCKED) },
+                    onOpenKeywords = { navController.navigate(Routes.TOK_KEYWORDS) },
+                    onOpenHistory = { navController.navigate(Routes.TOK_HISTORY) },
+                    onOpenScreenTime = { navController.navigate(Routes.TOK_SCREEN_TIME) },
+                    onOpenDrafts = { navController.navigate(Routes.TOK_DRAFTS) },
+                )
+            }
+
+            composable(Routes.TOK_BLOCKED) { TokBlockedScreen(onBack = { navController.popBackStack() }) }
+            composable(Routes.TOK_KEYWORDS) { TokKeywordFiltersScreen(onBack = { navController.popBackStack() }) }
 
             composable(
                 route = Routes.DETAIL,

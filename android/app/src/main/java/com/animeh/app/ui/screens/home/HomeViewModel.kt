@@ -3,10 +3,13 @@ package com.animeh.app.ui.screens.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.animeh.app.core.AppResult
+import com.animeh.app.core.DataChanges
+import com.animeh.app.core.Staleness
 import com.animeh.app.core.LaunchGate
 import com.animeh.app.core.UiState
 import com.animeh.app.data.repository.CatalogRepository
 import com.animeh.app.data.repository.CommunityRepository
+import com.animeh.app.data.repository.LibraryRepository
 import com.animeh.app.domain.Announcement
 import com.animeh.app.domain.HomeFeed
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,6 +24,7 @@ class HomeViewModel @Inject constructor(
     private val repository: CatalogRepository,
     private val community: CommunityRepository,
     private val launchGate: LaunchGate,
+    private val library: LibraryRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<UiState<HomeFeed>>(UiState.Loading)
@@ -35,8 +39,22 @@ class HomeViewModel @Inject constructor(
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
+    /** Two minutes: long enough not to refetch on every tab switch. */
+    private val staleness = Staleness(maxAgeMillis = 2 * 60 * 1000L)
+
     init {
         load()
+
+        // Anything that changes what home shows marks it stale; it is fetched
+        // again the next time it is on screen, not while it is hidden.
+        viewModelScope.launch {
+            DataChanges.events.collect { staleness.invalidate() }
+        }
+    }
+
+    /** The screen came back into view. */
+    fun onResumed() {
+        if (staleness.isStale && !_refreshing.value) refresh(silent = true)
     }
 
     fun load() {
@@ -65,6 +83,7 @@ class HomeViewModel @Inject constructor(
             when (val result = repository.home()) {
                 is AppResult.Success -> {
                     val feed = result.data.value
+                    if (!result.data.fromCache) staleness.loaded()
                     _state.value = if (feed.isEmpty) {
                         UiState.Empty
                     } else {
@@ -90,12 +109,37 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { community.refreshTerms() }
     }
 
-    fun refresh() {
+    /**
+     * Fetch again over what is on screen.
+     *
+     * @param silent No pull-to-refresh spinner: a refresh the app started by
+     *   itself should not look like one the user asked for.
+     */
+    fun refresh(silent: Boolean = false) {
         viewModelScope.launch {
-            _refreshing.value = true
+            if (!silent) _refreshing.value = true
+
+            // A screen that failed or came up empty has nothing worth keeping.
+            if (_state.value !is UiState.Success) {
+                _refreshing.value = false
+                load()
+                return@launch
+            }
+
+            launch {
+                (repository.announcements() as? AppResult.Success)?.let { _announcements.value = it.data }
+            }
+
+            // The player's last position report may not have reached the
+            // server yet — it is sent as the player closes, and the player's
+            // scope closes with it. Pushed first, so the server's "continue
+            // watching" already includes the episode just left.
+            runCatching { library.syncPending() }
+
             when (val result = repository.home()) {
                 is AppResult.Success -> {
                     val feed = result.data.value
+                    if (!result.data.fromCache) staleness.loaded()
                     if (!feed.isEmpty) {
                         _state.value = UiState.Success(feed, fromCache = result.data.fromCache)
                     }

@@ -23,6 +23,8 @@ declare( strict_types = 1 );
 namespace Animeh\Storage;
 
 use Animeh\Support\Hashtag;
+use Animeh\Support\Mention;
+use Animeh\Support\ShortPrivacy;
 use Animeh\Support\StorageKey;
 use WP_Error;
 
@@ -104,8 +106,18 @@ final class ShortsRepository {
 			'fit_mode'    => self::fit_mode( $data['fit_mode'] ?? '' ),
 			'published'   => empty( $data['published'] ) ? 0 : 1,
 			'adult'       => empty( $data['adult'] ) ? 0 : 1,
+			'privacy'     => ShortPrivacy::sanitize( $data['privacy'] ?? '' ),
+			'allow_comments' => ShortPrivacy::flag( $data['allow_comments'] ?? true ) ? 1 : 0,
+			'allow_stitch'   => ShortPrivacy::flag( $data['allow_stitch'] ?? true ) ? 1 : 0,
+			'allow_download' => ShortPrivacy::flag( $data['allow_download'] ?? true ) ? 1 : 0,
+			'cover_text'  => (string) ( $data['cover_text'] ?? '' ),
+			'stitch_of'   => (int) ( $data['stitch_of'] ?? 0 ),
 			'created_at'  => $now,
 		);
+
+		if ( isset( $data['publish_at'] ) && '' !== (string) $data['publish_at'] ) {
+			$row['publish_at'] = (string) $data['publish_at'];
+		}
 
 		$inserted = $wpdb->insert( ShortsSchema::shorts(), $row ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		if ( false === $inserted ) {
@@ -156,12 +168,13 @@ final class ShortsRepository {
 	}
 
 	/**
-	 * One video by id.
+	 * One video by id, if this viewer is allowed to see it.
 	 *
-	 * @param int $id Short id.
+	 * @param int $id     Short id.
+	 * @param int $viewer Viewer, 0 when signed out.
 	 * @return array<string, mixed>|null
 	 */
-	public function find( int $id ): ?array {
+	public function find( int $id, int $viewer = 0 ): ?array {
 		global $wpdb;
 
 		$row = $wpdb->get_row(
@@ -169,7 +182,132 @@ final class ShortsRepository {
 			ARRAY_A
 		);
 
-		return is_array( $row ) ? $row : null;
+		if ( ! is_array( $row ) ) {
+			return null;
+		}
+
+		return $this->visible_to( $row, $viewer ) ? $row : null;
+	}
+
+	/**
+	 * Would this viewer be shown the video?
+	 *
+	 * A scheduled video is the creator's until its time comes; after that the
+	 * privacy column decides. The creator always sees their own.
+	 *
+	 * @param array<string, mixed> $row    Video row.
+	 * @param int                  $viewer Viewer, 0 when signed out.
+	 */
+	public function visible_to( array $row, int $viewer ): bool {
+		$owner = (int) ( $row['user_id'] ?? 0 );
+
+		// The owner can always open their own video — including one scheduled
+		// for later, which is how a creator previews a draft. This matches
+		// visible_sql, which carries the same `OR user_id = viewer` clause.
+		if ( $viewer > 0 && $owner === $viewer ) {
+			return true;
+		}
+
+		// A block survives everything else: even a public video is gone for
+		// the pair.
+		if ( $viewer > 0 && $this->blocked_between( $viewer, $owner ) ) {
+			return false;
+		}
+
+		if ( ! ShortPrivacy::due( isset( $row['publish_at'] ) ? (string) $row['publish_at'] : null ) ) {
+			return false;
+		}
+
+		return ShortPrivacy::can_view(
+			$row['privacy'] ?? '',
+			$owner,
+			$viewer,
+			$viewer > 0 && $this->are_friends( $viewer, $owner )
+		);
+	}
+
+	/**
+	 * Does the viewer follow the creator?
+	 *
+	 * @param int $viewer  Viewer.
+	 * @param int $creator Creator.
+	 */
+	public function is_following( int $viewer, int $creator ): bool {
+		global $wpdb;
+
+		if ( $viewer <= 0 || $creator <= 0 || $viewer === $creator ) {
+			return false;
+		}
+
+		return (bool) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT 1 FROM ' . ShortsSchema::follows() . ' WHERE follower_id = %d AND target_id = %d LIMIT 1', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				$viewer,
+				$creator
+			)
+		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/**
+	 * Do these two follow each other?
+	 *
+	 * "Friends" is mutual: following alone does not open a friends-only video,
+	 * which is the plan's rule and the reason this is two lookups, not one.
+	 *
+	 * @param int $a One account.
+	 * @param int $b The other.
+	 */
+	public function are_friends( int $a, int $b ): bool {
+		if ( $a <= 0 || $b <= 0 || $a === $b ) {
+			return false;
+		}
+
+		return $this->is_following( $a, $b ) && $this->is_following( $b, $a );
+	}
+
+	/**
+	 * The SQL that hides what this viewer may not see.
+	 *
+	 * Used by the listings so a private video never reaches the page in the
+	 * first place, rather than being fetched and thrown away. Every value in
+	 * the string is an integer or a timestamp this method produced.
+	 *
+	 * @param int    $viewer Viewer, 0 when signed out.
+	 * @param string $alias  Table alias used in the query.
+	 */
+	public function visible_sql( int $viewer, string $alias = 's' ): string {
+		$viewer = max( 0, $viewer );
+		$now    = gmdate( 'Y-m-d H:i:s' );
+
+		// Rows written before the plan's three names still say 'public' or
+		// 'followers'; they mean the same thing and must stay visible.
+		$public = "( {$alias}.privacy IN ( 'everyone', 'public' )";
+
+		$own = $viewer > 0 ? " OR {$alias}.user_id = {$viewer}" : '';
+		$friends = '';
+
+		// Friends means mutual: the viewer follows the creator AND the creator
+		// follows the viewer. One-directional follow does not open the video,
+		// which is what can_view() decides too.
+		if ( $viewer > 0 ) {
+			$follows = ShortsSchema::follows();
+			$friends = " OR ( {$alias}.privacy IN ( 'friends', 'followers' )";
+			$friends .= " AND EXISTS ( SELECT 1 FROM {$follows} f1 WHERE f1.follower_id = {$viewer} AND f1.target_id = {$alias}.user_id )";
+			$friends .= " AND EXISTS ( SELECT 1 FROM {$follows} f2 WHERE f2.follower_id = {$alias}.user_id AND f2.target_id = {$viewer} ) )";
+		}
+
+		// A block hides the pair from each other in lists as well as on the
+		// video itself, so every listing built on this condition inherits it.
+		$unblocked = '';
+
+		if ( $viewer > 0 ) {
+			$blocks    = ShortsSchema::blocks();
+			$unblocked = " AND {$alias}.user_id NOT IN ( SELECT b.blocked_id FROM {$blocks} b WHERE b.blocker_id = {$viewer} )"
+				. " AND {$alias}.user_id NOT IN ( SELECT b.blocker_id FROM {$blocks} b WHERE b.blocked_id = {$viewer} )";
+		}
+
+		return "{$public}{$own}{$friends} ){$unblocked}"
+			. " AND ( {$alias}.publish_at IS NULL OR {$alias}.publish_at <= '{$now}' OR {$alias}.user_id = {$viewer} )";
 	}
 
 	/**
@@ -191,6 +329,54 @@ final class ShortsRepository {
 	}
 
 	/**
+	 * Store the settings the creator controls after posting.
+	 *
+	 * Only the keys that were sent change: a client that edits the caption
+	 * cannot flip a video from private to public by leaving a field out.
+	 *
+	 * @param int                  $id   Short id.
+	 * @param array<string, mixed> $data Raw values from the request.
+	 */
+	public function set_settings( int $id, array $data ): void {
+		global $wpdb;
+
+		$row = array();
+
+		if ( array_key_exists( 'privacy', $data ) ) {
+			$row['privacy'] = ShortPrivacy::sanitize( $data['privacy'] );
+		}
+
+		foreach ( array( 'allow_comments', 'allow_stitch', 'allow_download' ) as $flag ) {
+			if ( array_key_exists( $flag, $data ) ) {
+				$row[ $flag ] = ShortPrivacy::flag( $data[ $flag ] ) ? 1 : 0;
+			}
+		}
+
+		if ( array_key_exists( 'cover_text', $data ) ) {
+			$row['cover_text'] = mb_substr( (string) $data['cover_text'], 0, 191 );
+		}
+
+		if ( array_key_exists( 'publish_at', $data ) ) {
+			$raw = trim( (string) $data['publish_at'] );
+			$when = '' === $raw ? false : strtotime( $raw . ' UTC' );
+
+			// An unreadable date clears the schedule rather than publishing by
+			// accident on the next request.
+			$row['publish_at'] = false === $when ? null : gmdate( 'Y-m-d H:i:s', $when );
+		}
+
+		if ( array() === $row ) {
+			return;
+		}
+
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			ShortsSchema::shorts(),
+			$row,
+			array( 'id' => $id )
+		);
+	}
+
+	/**
 	 * Delete a video and everything hanging off it.
 	 *
 	 * The stored objects are the caller's to remove: this class does not know
@@ -204,14 +390,33 @@ final class ShortsRepository {
 
 		foreach (
 			array(
-				ShortsSchema::tags()  => 'short_id',
-				ShortsSchema::likes() => 'short_id',
-				ShortsSchema::saves() => 'short_id',
-				ShortsSchema::views() => 'short_id',
+				ShortsSchema::tags()             => 'short_id',
+				ShortsSchema::likes()            => 'short_id',
+				ShortsSchema::saves()            => 'short_id',
+				ShortsSchema::views()            => 'short_id',
+				ShortsSchema::reposts()          => 'short_id',
+				ShortsSchema::collection_items() => 'short_id',
+				ShortsSchema::playlist_items()   => 'short_id',
+				ShortsSchema::mentions()         => 'short_id',
 			) as $table => $column
 		) {
 			$wpdb->delete( $table, array( $column => $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		}
+
+		// A report against the video has nothing left to point at; the ones
+		// against its comments go with the comments below.
+		$wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			ShortsSchema::reports(),
+			array(
+				'target_kind' => 'short',
+				'target_id'   => $id,
+			)
+		);
+
+		// Videos stitched from this one lose the link but keep their bytes.
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->prepare( 'UPDATE ' . ShortsSchema::shorts() . ' SET stitch_of = 0 WHERE stitch_of = %d', $id )
+		);
 
 		// Comment likes point at comments, not at the video, so they have to go
 		// first and by id.
@@ -221,6 +426,14 @@ final class ShortsRepository {
 
 		foreach ( (array) $comment_ids as $comment_id ) {
 			$wpdb->delete( ShortsSchema::comment_likes(), array( 'comment_id' => (int) $comment_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->delete( ShortsSchema::comment_dislikes(), array( 'comment_id' => (int) $comment_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				ShortsSchema::reports(),
+				array(
+					'target_kind' => 'comment',
+					'target_id'   => (int) $comment_id,
+				)
+			);
 		}
 
 		$wpdb->delete( ShortsSchema::comments(), array( 'short_id' => $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -278,6 +491,39 @@ final class ShortsRepository {
 		return $candidate;
 	}
 
+	/**
+	 * A video by its share slug, if the viewer may open it.
+	 *
+	 * The slug is what the ghost link carries, so `/tok/<slug>` resolves to
+	 * the same row `/shorts/<id>` would, and the same privacy rules apply.
+	 *
+	 * @param string $slug   Share slug.
+	 * @param int    $viewer Viewer.
+	 * @return array<string, mixed>|null
+	 */
+	public function find_by_slug( string $slug, int $viewer = 0 ): ?array {
+		global $wpdb;
+
+		$slug = trim( $slug );
+		if ( '' === $slug ) {
+			return null;
+		}
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+				'SELECT * FROM ' . ShortsSchema::shorts() . ' WHERE slug = %s LIMIT 1',
+				$slug
+			),
+			ARRAY_A
+		);
+
+		if ( ! is_array( $row ) ) {
+			return null;
+		}
+
+		return $this->visible_to( $row, $viewer ) ? $row : null;
+	}
+
 	/* ── Feeds and listings ──────────────────────────────────────────── */
 
 	/**
@@ -303,6 +549,19 @@ final class ShortsRepository {
 		$limit  = $this->page_size( $limit );
 		$offset = max( 0, $offset );
 
+		// The Phase C ranker (tag affinity, recency, not-interested) gets first
+		// say for a signed-in viewer. It returns null when it has no
+		// candidates, and then the plain freshness rule below is the right
+		// fallback. Signed out there is no affinity to rank by, and its page
+		// cache would also serve a stale page to a brand-new visitor.
+		if ( $user_id > 0 ) {
+			$ranked = ( new ShortsFeedRanker( $this ) )->page( $user_id, $offset, $limit );
+
+			if ( null !== $ranked ) {
+				return $ranked;
+			}
+		}
+
 		$fresh = gmdate( 'Y-m-d H:i:s', time() - self::FRESH_SECONDS );
 		$score = self::SCORE;
 
@@ -310,7 +569,7 @@ final class ShortsRepository {
 			$rows = $wpdb->get_results(
 				$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 					"SELECT * FROM {$shorts} s
-					 WHERE s.published = 1
+					 WHERE s.published = 1 AND {$this->visible_sql( $user_id, 's' )}
 					 ORDER BY ( CASE WHEN s.created_at >= %s THEN 1 ELSE 0 END ) DESC,
 					          ( {$score} ) DESC,
 					          s.created_at DESC,
@@ -331,7 +590,7 @@ final class ShortsRepository {
 				"SELECT s.*, ( v.id IS NOT NULL ) AS seen
 				 FROM {$shorts} s
 				 LEFT JOIN {$views} v ON v.short_id = s.id AND v.user_id = %d
-				 WHERE s.published = 1
+				 WHERE s.published = 1 AND {$this->visible_sql( $user_id, 's' )}
 				 ORDER BY seen ASC,
 				          ( CASE WHEN s.created_at >= %s THEN 1 ELSE 0 END ) DESC,
 				          ( {$score} ) DESC,
@@ -342,6 +601,36 @@ final class ShortsRepository {
 				$fresh,
 				$limit,
 				$offset
+			),
+			ARRAY_A
+		);
+
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * The discovery page: what is good that the viewer has not been shown by
+	 * the follow graph. Ranked by the same score as For You, but not filtered
+	 * to freshness, so it works as a browse surface.
+	 *
+	 * @param int $limit  How many.
+	 * @param int $offset How many to skip.
+	 * @param int $viewer Viewer.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function explore( int $limit = 20, int $offset = 0, int $viewer = 0 ): array {
+		global $wpdb;
+
+		$shorts = ShortsSchema::shorts();
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+				"SELECT s.* FROM {$shorts} s
+				 WHERE s.published = 1 AND {$this->visible_sql( $viewer, 's' )}
+				 ORDER BY s.rank_score DESC, s.like_count DESC, s.created_at DESC, s.id DESC
+				 LIMIT %d OFFSET %d",
+				$this->page_size( $limit ),
+				max( 0, $offset )
 			),
 			ARRAY_A
 		);
@@ -372,9 +661,50 @@ final class ShortsRepository {
 			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 				"SELECT s.* FROM {$shorts} s
 				 INNER JOIN {$follows} f ON f.target_id = s.user_id AND f.follower_id = %d
-				 WHERE s.published = 1
+				 WHERE s.published = 1 AND {$this->visible_sql( $user_id, 's' )}
 				 ORDER BY s.created_at DESC, s.id DESC
 				 LIMIT %d OFFSET %d",
+				$user_id,
+				$limit,
+				max( 0, $offset )
+			),
+			ARRAY_A
+		);
+
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * Videos from people who follow back — a friend, not a one-way follow.
+	 *
+	 * The two EXISTS clauses are the whole point: a row only lands here when
+	 * both directions exist, which is what `are_friends()` means elsewhere.
+	 *
+	 * @param int $user_id Account.
+	 * @param int $limit   How many.
+	 * @param int $offset  How many to skip.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function friends_feed( int $user_id, int $limit = 10, int $offset = 0 ): array {
+		global $wpdb;
+
+		if ( $user_id <= 0 ) {
+			return array();
+		}
+
+		$shorts  = ShortsSchema::shorts();
+		$follows = ShortsSchema::follows();
+		$limit   = $this->page_size( $limit );
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+				"SELECT s.* FROM {$shorts} s
+				 WHERE s.published = 1 AND {$this->visible_sql( $user_id, 's' )}
+				   AND EXISTS ( SELECT 1 FROM {$follows} a WHERE a.follower_id = %d AND a.target_id = s.user_id )
+				   AND EXISTS ( SELECT 1 FROM {$follows} b WHERE b.follower_id = s.user_id AND b.target_id = %d )
+				 ORDER BY s.created_at DESC, s.id DESC
+				 LIMIT %d OFFSET %d",
+				$user_id,
 				$user_id,
 				$limit,
 				max( 0, $offset )
@@ -394,15 +724,17 @@ final class ShortsRepository {
 	 * @param bool $include_hidden Whether unpublished rows are included.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function by_user( int $user_id, int $limit = 20, int $offset = 0, bool $include_hidden = false ): array {
+	public function by_user( int $user_id, int $limit = 20, int $offset = 0, bool $include_hidden = false, int $viewer = 0 ): array {
 		global $wpdb;
 
 		$shorts = ShortsSchema::shorts();
-		$where  = $include_hidden ? 'user_id = %d' : 'user_id = %d AND published = 1';
+		$where  = $include_hidden
+			? 's.user_id = %d'
+			: 's.user_id = %d AND s.published = 1 AND ' . $this->visible_sql( $viewer, 's' );
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
-				"SELECT * FROM {$shorts} WHERE {$where} ORDER BY created_at DESC, id DESC LIMIT %d OFFSET %d",
+				"SELECT s.* FROM {$shorts} s WHERE {$where} ORDER BY s.created_at DESC, s.id DESC LIMIT %d OFFSET %d",
 				$user_id,
 				$this->page_size( $limit ),
 				max( 0, $offset )
@@ -421,7 +753,7 @@ final class ShortsRepository {
 	 * @param int    $offset How many to skip.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function by_tag( string $tag, int $limit = 20, int $offset = 0 ): array {
+	public function by_tag( string $tag, int $limit = 20, int $offset = 0, int $viewer = 0 ): array {
 		global $wpdb;
 
 		$key = Hashtag::key( $tag );
@@ -436,7 +768,7 @@ final class ShortsRepository {
 			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 				"SELECT s.* FROM {$shorts} s
 				 INNER JOIN {$tags} t ON t.short_id = s.id
-				 WHERE t.tag_key = %s AND s.published = 1
+				 WHERE t.tag_key = %s AND s.published = 1 AND {$this->visible_sql( $viewer, 's' )}
 				 ORDER BY s.like_count DESC, s.created_at DESC, s.id DESC
 				 LIMIT %d OFFSET %d",
 				$key,
@@ -455,7 +787,7 @@ final class ShortsRepository {
 	 * @param string $tag Tag.
 	 * @return array{tag: string, key: string, count: int}
 	 */
-	public function tag_summary( string $tag ): array {
+	public function tag_summary( string $tag, int $viewer = 0 ): array {
 		global $wpdb;
 
 		$key = Hashtag::key( $tag );
@@ -474,7 +806,7 @@ final class ShortsRepository {
 			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 				"SELECT COUNT(*) FROM {$tags} t
 				 INNER JOIN {$shorts} s ON s.id = t.short_id AND s.published = 1
-				 WHERE t.tag_key = %s",
+				 WHERE t.tag_key = %s AND {$this->visible_sql( $viewer, 's' )}",
 				$key
 			)
 		);
@@ -483,7 +815,10 @@ final class ShortsRepository {
 		// they would write it rather than the way it is indexed.
 		$written = (string) $wpdb->get_var(
 			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
-				"SELECT tag FROM {$tags} WHERE tag_key = %s GROUP BY tag ORDER BY COUNT(*) DESC LIMIT 1",
+				"SELECT t.tag FROM {$tags} t
+				 INNER JOIN {$shorts} s ON s.id = t.short_id AND s.published = 1
+				 WHERE t.tag_key = %s AND {$this->visible_sql( $viewer, 's' )}
+				 GROUP BY t.tag ORDER BY COUNT(*) DESC LIMIT 1",
 				$key
 			)
 		);
@@ -501,7 +836,7 @@ final class ShortsRepository {
 	 * @param int $limit How many.
 	 * @return array<int, array{tag: string, key: string, count: int}>
 	 */
-	public function trending_tags( int $limit = 20 ): array {
+	public function trending_tags( int $limit = 20, int $viewer = 0 ): array {
 		global $wpdb;
 
 		$shorts = ShortsSchema::shorts();
@@ -512,6 +847,7 @@ final class ShortsRepository {
 				"SELECT t.tag_key, MAX(t.tag) AS tag, COUNT(*) AS uses
 				 FROM {$tags} t
 				 INNER JOIN {$shorts} s ON s.id = t.short_id AND s.published = 1
+				 WHERE {$this->visible_sql( $viewer, 's' )}
 				 GROUP BY t.tag_key
 				 ORDER BY uses DESC, t.tag_key ASC
 				 LIMIT %d",
@@ -619,7 +955,7 @@ final class ShortsRepository {
 	 * @param array<int, int> $short_ids Ids.
 	 * @return array<int, array<string, mixed>> Rows, by id.
 	 */
-	public function find_many( array $short_ids ): array {
+	public function find_many( array $short_ids, int $viewer = 0 ): array {
 		global $wpdb;
 
 		$ids = $this->id_list( $short_ids );
@@ -634,7 +970,12 @@ final class ShortsRepository {
 
 		$out = array();
 		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
-			$out[ (int) $row['id'] ] = $row;
+			// Filtered here rather than in SQL: the caller already has the rows
+			// in hand and this path is used for sounds and stitch parents, where
+			// the id list is short.
+			if ( $this->visible_to( $row, $viewer ) ) {
+				$out[ (int) $row['id'] ] = $row;
+			}
 		}
 
 		return $out;
@@ -758,7 +1099,7 @@ final class ShortsRepository {
 			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 				"SELECT s.* FROM {$shorts} s
 				 INNER JOIN {$saves} k ON k.short_id = s.id AND k.user_id = %d
-				 WHERE s.published = 1
+				 WHERE s.published = 1 AND {$this->visible_sql( $user_id, 's' )}
 				 ORDER BY k.created_at DESC, s.id DESC
 				 LIMIT %d OFFSET %d",
 				$user_id,
@@ -931,21 +1272,32 @@ final class ShortsRepository {
 	 * @param int $offset    How many to skip.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function comments( int $short_id, int $parent_id = 0, int $limit = 20, int $offset = 0 ): array {
+	public function comments( int $short_id, int $parent_id = 0, int $limit = 20, int $offset = 0, string $sort = 'top' ): array {
 		global $wpdb;
 
 		$table = ShortsSchema::comments();
 
-		// Top-level newest first, because a video's newest comments are the
-		// live conversation; replies oldest first, because a thread read out
-		// of order is not a thread.
-		$order = $parent_id > 0 ? 'ASC' : 'DESC';
+		// Replies keep the oldest-first order a thread is read in. The top
+		// level has two honest orders: `top` (the ones people liked) and
+		// `new` (what just landed). `top` breaks ties by recency so a fresh
+		// comment with no likes yet is not buried at the bottom forever.
+		if ( $parent_id > 0 ) {
+			$order = 'ORDER BY created_at ASC, id ASC';
+		} elseif ( 'new' === $sort ) {
+			$order = 'ORDER BY created_at DESC, id DESC';
+		} else {
+			// The pinned comment is the creator's answer, so it leads. The
+			// score is signed on purpose: `like_count - dislike_count` on two
+			// unsigned columns wraps around and would put a disliked comment
+			// at the top of the list.
+			$order = 'ORDER BY pinned DESC, ( CAST( like_count AS SIGNED ) - CAST( dislike_count AS SIGNED ) ) DESC, like_count DESC, created_at DESC, id DESC';
+		}
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 				"SELECT * FROM {$table}
 				 WHERE short_id = %d AND parent_id = %d
-				 ORDER BY created_at {$order}, id {$order}
+				 {$order}
 				 LIMIT %d OFFSET %d",
 				$short_id,
 				$parent_id,
@@ -956,6 +1308,25 @@ final class ShortsRepository {
 		);
 
 		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * Who owns a video, without loading the row or asking about privacy.
+	 *
+	 * Comments are labelled "creator" after the fact, so the answer has to
+	 * come even when the viewer could not open the video itself.
+	 *
+	 * @param int $short_id Short id.
+	 */
+	public function short_owner( int $short_id ): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+				'SELECT user_id FROM ' . ShortsSchema::shorts() . ' WHERE id = %d',
+				$short_id
+			)
+		);
 	}
 
 	/**
@@ -979,6 +1350,7 @@ final class ShortsRepository {
 		$ids[] = $id;
 
 		foreach ( $ids as $comment_id ) {
+			$wpdb->delete( ShortsSchema::comment_dislikes(), array( 'comment_id' => $comment_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->delete( ShortsSchema::comment_likes(), array( 'comment_id' => $comment_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->delete( ShortsSchema::comments(), array( 'id' => $comment_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		}
@@ -1059,6 +1431,351 @@ final class ShortsRepository {
 		return $this->flagged( ShortsSchema::comment_likes(), 'comment_id', $comment_ids, $user_id );
 	}
 
+	/**
+	 * Take a dislike off a comment, or put it back.
+	 *
+	 * The count is kept on the row and shown nowhere: the app subtracts it
+	 * from the top sort and never renders it, because an open dislike count
+	 * is a downvote pile the comment's author did not ask to stand under.
+	 *
+	 * @param int  $comment_id Comment id.
+	 * @param int  $user_id    Viewer.
+	 * @param bool $on         True to dislike, false to undo.
+	 */
+	public function dislike_comment( int $comment_id, int $user_id, bool $on = true ): bool {
+		global $wpdb;
+
+		$attempted = true === $on
+			? $wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				ShortsSchema::comment_dislikes(),
+				array(
+					'comment_id' => $comment_id,
+					'user_id'    => $user_id,
+					'created_at' => current_time( 'mysql', true ),
+				)
+			)
+			: $wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				ShortsSchema::comment_dislikes(),
+				array(
+					'comment_id' => $comment_id,
+					'user_id'    => $user_id,
+				)
+			);
+
+		if ( false === $attempted || 0 === (int) $attempted ) {
+			return false;
+		}
+
+		$this->bump_comment( $comment_id, 'dislike_count', true === $on ? 1 : -1 );
+
+		return true;
+	}
+
+	/**
+	 * Which of these comments the viewer has disliked.
+	 *
+	 * @param array<int, int> $comment_ids Ids on the page.
+	 * @param int             $user_id     Viewer.
+	 * @return array<int, bool>
+	 */
+	public function disliked_comments( array $comment_ids, int $user_id ): array {
+		if ( $user_id <= 0 || array() === $comment_ids ) {
+			return array();
+		}
+
+		return $this->flagged( ShortsSchema::comment_dislikes(), 'comment_id', $comment_ids, $user_id );
+	}
+
+	/**
+	 * Mark (or unmark) a comment as one the video's creator liked.
+	 *
+	 * Purely a badge for the app: it says "the creator answered this", which
+	 * is the single most useful signal in a comment list.
+	 *
+	 * @param int  $comment_id Comment id.
+	 * @param bool $on         Liked or not.
+	 */
+	public function mark_creator_like( int $comment_id, bool $on ): void {
+		global $wpdb;
+
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			ShortsSchema::comments(),
+			array( 'creator_liked' => $on ? 1 : 0 ),
+			array( 'id' => $comment_id ),
+			array( '%d' ),
+			array( '%d' )
+		);
+	}
+
+	/**
+	 * Pin one comment, which unpins whatever the video had pinned.
+	 *
+	 * One per video: the pinned slot is the creator's single announcement,
+	 * and a second one would make the list's order a lie.
+	 *
+	 * @param int $comment_id Comment id.
+	 * @param int $short_id   Its video.
+	 */
+	public function pin_comment( int $comment_id, int $short_id ): bool {
+		global $wpdb;
+
+		$table = ShortsSchema::comments();
+
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->prepare( "UPDATE {$table} SET pinned = 0 WHERE short_id = %d", $short_id )
+		);
+
+		return false !== $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$table,
+			array( 'pinned' => 1 ),
+			array( 'id' => $comment_id ),
+			array( '%d' ),
+			array( '%d' )
+		);
+	}
+
+	/**
+	 * Unpin a comment.
+	 *
+	 * @param int $comment_id Comment id.
+	 */
+	public function unpin_comment( int $comment_id ): bool {
+		global $wpdb;
+
+		return false !== $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			ShortsSchema::comments(),
+			array( 'pinned' => 0 ),
+			array( 'id' => $comment_id ),
+			array( '%d' ),
+			array( '%d' )
+		);
+	}
+
+	/**
+	 * Resolve the `@handles` in a body and store who was mentioned.
+	 *
+	 * Rewritten rather than appended: editing a comment removes the mention
+	 * that was taken out. A handle nobody holds, the author themselves, and
+	 * any pair with a block between them are dropped silently — mentioning
+	 * someone must not be a way around a block.
+	 *
+	 * @param int    $short_id   The video it belongs to.
+	 * @param int    $comment_id Comment id, or 0 for a video description.
+	 * @param int    $actor_id   Who wrote it.
+	 * @param string $text       Body as typed.
+	 * @return array<int, int> User ids the app should notify.
+	 */
+	public function sync_mentions( int $short_id, int $comment_id, int $actor_id, string $text ): array {
+		global $wpdb;
+
+		$table = ShortsSchema::mentions();
+
+		$wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$table,
+			$comment_id > 0
+				? array( 'comment_id' => $comment_id )
+				: array(
+					'short_id'   => $short_id,
+					'comment_id' => 0,
+				)
+		);
+
+		$notify = array();
+
+		foreach ( Mention::handles( $text ) as $handle ) {
+			$user_id = $this->user_by_login( $handle );
+
+			if ( $user_id <= 0 || $user_id === $actor_id ) {
+				continue;
+			}
+
+			if ( $actor_id > 0 && $this->blocked_between( $actor_id, $user_id ) ) {
+				continue;
+			}
+
+			$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$table,
+				array(
+					'short_id'   => $short_id,
+					'comment_id' => $comment_id,
+					'user_id'    => $user_id,
+					'created_at' => current_time( 'mysql', true ),
+				)
+			);
+
+			$notify[] = $user_id;
+		}
+
+		return array_values( array_unique( $notify ) );
+	}
+
+	/**
+	 * The account a folded handle belongs to, or 0.
+	 *
+	 * @param string $handle Folded login.
+	 */
+	public function user_by_login( string $handle ): int {
+		if ( '' === $handle || ! function_exists( 'get_user_by' ) ) {
+			return 0;
+		}
+
+		$user = get_user_by( 'login', $handle );
+
+		return $user instanceof \WP_User ? (int) $user->ID : 0;
+	}
+
+	/**
+	 * Creators to suggest when the friends feed is empty.
+	 *
+	 * The people the viewer's friends follow and the viewer does not: a
+	 * friend's follow is the cheapest honest signal there is, and it fills a
+	 * cold feed with somebody the viewer can actually reach. Most friends
+	 * agreeing comes first.
+	 *
+	 * @param int    $user_id Viewer.
+	 * @param string $q       Login prefix filter, already folded.
+	 * @param int    $limit   Most rows.
+	 * @return array<int, int>
+	 */
+	public function suggest_creators( int $user_id, string $q = '', int $limit = 8 ): array {
+		global $wpdb;
+
+		if ( $user_id <= 0 ) {
+			return array();
+		}
+
+		$follows = ShortsSchema::follows();
+		$users   = $wpdb->users;
+		$limit   = max( 1, min( 8, $limit ) );
+
+		$where  = '';
+		$params = array( $user_id, $user_id, $user_id );
+
+		if ( '' !== trim( $q ) ) {
+			$where   .= ' AND u.user_login LIKE %s';
+			$params[] = '%' . $wpdb->esc_like( trim( $q ) ) . '%';
+		}
+
+		$params[] = $limit;
+
+		$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->prepare(
+				"SELECT f2.target_id
+				 FROM {$follows} f1
+				 INNER JOIN {$follows} f2 ON f2.follower_id = f1.target_id
+				 INNER JOIN {$users} u ON u.ID = f2.target_id
+				 WHERE f1.follower_id = %d
+				   AND f2.target_id <> %d
+				   AND f2.target_id NOT IN ( SELECT target_id FROM {$follows} WHERE follower_id = %d ){$where}
+				 GROUP BY f2.target_id
+				 ORDER BY COUNT(*) DESC, f2.target_id ASC
+				 LIMIT %d",
+				...$params
+			)
+		);
+
+		return array_map( 'intval', is_array( $ids ) ? $ids : array() );
+	}
+
+	/**
+	 * Cron event that opens scheduled videos when their time comes.
+	 */
+	public const PUBLISH_HOOK = 'animeh_tok_publish_due';
+
+	/**
+	 * Hook the ten-minute pass up.
+	 */
+	public static function register_publish_cron(): void {
+		add_filter( 'cron_schedules', array( self::class, 'cron_schedules' ) );
+		add_action( self::PUBLISH_HOOK, array( self::class, 'publish_due' ) );
+
+		if ( function_exists( 'wp_next_scheduled' ) && false === wp_next_scheduled( self::PUBLISH_HOOK ) ) {
+			wp_schedule_event( time() + 10 * MINUTE_IN_SECONDS, 'animeh_ten_minutes', self::PUBLISH_HOOK );
+		}
+	}
+
+	/**
+	 * A ten-minute schedule, because WordPress ships only hourly and daily.
+	 *
+	 * @param array<string, array<string, mixed>> $schedules Schedules.
+	 * @return array<string, array<string, mixed>>
+	 */
+	public static function cron_schedules( $schedules ) {
+		if ( ! isset( $schedules['animeh_ten_minutes'] ) ) {
+			$schedules['animeh_ten_minutes'] = array(
+				'interval' => 10 * MINUTE_IN_SECONDS,
+				'display'  => __( 'Animeh: on dakikada bir', 'animeh' ),
+			);
+		}
+
+		return $schedules;
+	}
+
+	/**
+	 * Open everything whose time has come and tell its followers.
+	 *
+	 * The notification only goes on the queue — the drain sends it — and the
+	 * schedule is cleared once it is queued, so an hourly cron tick cannot
+	 * ring the same phones twice. Visibility never depended on this pass:
+	 * visible_sql() already hides a scheduled row until publish_at.
+	 *
+	 * @return int Videos opened in this pass.
+	 */
+	public static function publish_due(): int {
+		global $wpdb;
+
+		$table = ShortsSchema::shorts();
+		$due   = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->prepare(
+				"SELECT id, user_id FROM {$table}
+				 WHERE published = 1 AND publish_at IS NOT NULL AND publish_at <= %s
+				 ORDER BY publish_at ASC
+				 LIMIT 100",
+				gmdate( 'Y-m-d H:i:s' )
+			)
+		);
+
+		$opened = 0;
+
+		foreach ( is_array( $due ) ? $due : array() as $row ) {
+			$opened++;
+
+			$followers = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$wpdb->prepare(
+					'SELECT follower_id FROM ' . ShortsSchema::follows() . ' WHERE target_id = %d',
+					(int) $row->user_id
+				)
+			);
+
+			if ( is_array( $followers ) && array() !== $followers ) {
+				$user = get_userdata( (int) $row->user_id );
+				$name = $user instanceof \WP_User ? (string) $user->display_name : __( 'Takip ettiğin bir yaratıcı', 'animeh' );
+
+				( new Notifier() )->to_users(
+					array_map( 'intval', $followers ),
+					__( 'Planlanan video yayında', 'animeh' ),
+					sprintf(
+						/* translators: %s: display name */
+						__( '%s planladığı videoyu yayınladı.', 'animeh' ),
+						$name
+					),
+					array(
+						'type'     => 'scheduled_live',
+						'short_id' => (string) $row->id,
+					)
+				);
+			}
+
+			$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$table,
+				array( 'publish_at' => null ),
+				array( 'id' => (int) $row->id )
+			);
+		}
+
+		return $opened;
+	}
+
 	/* ── Sounds ──────────────────────────────────────────────────────── */
 
 	/**
@@ -1116,6 +1833,30 @@ final class ShortsRepository {
 	}
 
 	/**
+	 * Rename a sound.
+	 *
+	 * @param int    $sound_id Sound id.
+	 * @param string $title    New title.
+	 */
+	public function rename_sound( int $sound_id, string $title ): bool {
+		global $wpdb;
+
+		return false !== $wpdb->update( ShortsSchema::sounds(), array( 'title' => $title ), array( 'id' => $sound_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/**
+	 * Remember which picture a sound is shown with.
+	 *
+	 * @param int    $sound_id Sound id.
+	 * @param string $key      Storage key of a video cover.
+	 */
+	public function set_sound_cover( int $sound_id, string $key ): void {
+		global $wpdb;
+
+		$wpdb->update( ShortsSchema::sounds(), array( 'cover_key' => $key ), array( 'id' => $sound_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/**
 	 * One sound.
 	 *
 	 * @param int $id Sound id.
@@ -1140,16 +1881,17 @@ final class ShortsRepository {
 	 * @param int $offset   How many to skip.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function by_sound( int $sound_id, int $limit = 20, int $offset = 0 ): array {
+	public function by_sound( int $sound_id, int $limit = 20, int $offset = 0, int $viewer = 0 ): array {
 		global $wpdb;
 
 		$shorts = ShortsSchema::shorts();
+		$visible = $this->visible_sql( $viewer, 's' );
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
-				"SELECT * FROM {$shorts}
-				 WHERE sound_id = %d AND published = 1
-				 ORDER BY like_count DESC, created_at DESC, id DESC
+				"SELECT s.* FROM {$shorts} s
+				 WHERE s.sound_id = %d AND s.published = 1 AND {$visible}
+				 ORDER BY s.like_count DESC, s.created_at DESC, s.id DESC
 				 LIMIT %d OFFSET %d",
 				$sound_id,
 				$this->page_size( $limit ),
@@ -1182,7 +1924,13 @@ final class ShortsRepository {
 			return;
 		}
 
-		$row = array( 'use_count' => $remaining );
+		// The chosen picture may have been this video's cover. Cleared rather
+		// than checked: the next sound page picks again, and the brightness of
+		// every candidate is remembered, so picking again costs one query.
+		$row = array(
+			'use_count' => $remaining,
+			'cover_key' => '',
+		);
 
 		// The page has to be played from something that still exists.
 		if ( (int) $sound['origin_short_id'] === $short_id ) {
@@ -1274,6 +2022,235 @@ final class ShortsRepository {
 	}
 
 	/**
+	 * Point a video into your own feed.
+	 *
+	 * One row per pair, so tapping twice is one repost; the counter on the
+	 * video only moves when the row was actually new.
+	 *
+	 * @param int $short_id Video.
+	 * @param int $user_id  Who reposts.
+	 * @return bool True when this call added the repost.
+	 */
+	public function repost( int $short_id, int $user_id ): bool {
+		global $wpdb;
+
+		if ( $short_id <= 0 || $user_id <= 0 ) {
+			return false;
+		}
+
+		$inserted = $wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			ShortsSchema::reposts(),
+			array(
+				'short_id'   => $short_id,
+				'user_id'    => $user_id,
+				'created_at' => current_time( 'mysql', true ),
+			)
+		);
+
+		if ( false === $inserted ) {
+			return false;
+		}
+
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->prepare(
+				'UPDATE ' . ShortsSchema::shorts() . ' SET repost_count = repost_count + 1 WHERE id = %d',
+				$short_id
+			)
+		);
+
+		return true;
+	}
+
+	/**
+	 * Take a repost back out of your feed.
+	 *
+	 * @param int $short_id Video.
+	 * @param int $user_id  Who reposted.
+	 * @return bool True when a row was removed.
+	 */
+	public function unrepost( int $short_id, int $user_id ): bool {
+		global $wpdb;
+
+		$deleted = $wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			ShortsSchema::reposts(),
+			array(
+				'short_id' => $short_id,
+				'user_id'  => $user_id,
+			)
+		);
+
+		if ( ! $deleted ) {
+			return false;
+		}
+
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->prepare(
+				'UPDATE ' . ShortsSchema::shorts() . ' SET repost_count = GREATEST(repost_count - 1, 0) WHERE id = %d',
+				$short_id
+			)
+		);
+
+		return true;
+	}
+
+	/**
+	 * Whether a viewer reposted a video.
+	 *
+	 * @param int $short_id Video.
+	 * @param int $user_id  Viewer.
+	 */
+	public function has_reposted( int $short_id, int $user_id ): bool {
+		global $wpdb;
+
+		if ( $user_id <= 0 ) {
+			return false;
+		}
+
+		$found = $wpdb->get_var(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+				'SELECT id FROM ' . ShortsSchema::reposts() . ' WHERE short_id = %d AND user_id = %d',
+				$short_id,
+				$user_id
+			)
+		);
+
+		return null !== $found;
+	}
+
+	/**
+	 * The videos one account reposted, newest first.
+	 *
+	 * @param int $user_id Whose reposts.
+	 * @param int $limit   How many.
+	 * @param int $offset  How many to skip.
+	 * @param int $viewer  Viewer.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function reposts_by_user( int $user_id, int $limit = 20, int $offset = 0, int $viewer = 0 ): array {
+		global $wpdb;
+
+		$shorts  = ShortsSchema::shorts();
+		$reposts = ShortsSchema::reposts();
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+				"SELECT s.*, r.created_at AS reposted_at FROM {$reposts} r
+				 INNER JOIN {$shorts} s ON s.id = r.short_id
+				 WHERE r.user_id = %d AND s.published = 1 AND {$this->visible_sql( $viewer, 's' )}
+				 ORDER BY r.created_at DESC, r.id DESC
+				 LIMIT %d OFFSET %d",
+				$user_id,
+				$this->page_size( $limit ),
+				max( 0, $offset )
+			),
+			ARRAY_A
+		);
+
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * Hide an account in both directions.
+	 *
+	 * Blocking also drops the follows between the pair: staying followed to
+	 * somebody whose videos no longer appear fills a feed with holes.
+	 *
+	 * @param int $blocker_id Who blocks.
+	 * @param int $blocked_id Who is blocked.
+	 */
+	public function block( int $blocker_id, int $blocked_id ): bool {
+		global $wpdb;
+
+		if ( $blocker_id <= 0 || $blocked_id <= 0 || $blocker_id === $blocked_id ) {
+			return false;
+		}
+
+		$inserted = $wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			ShortsSchema::blocks(),
+			array(
+				'blocker_id' => $blocker_id,
+				'blocked_id' => $blocked_id,
+				'created_at' => current_time( 'mysql', true ),
+			)
+		);
+
+		$this->unfollow( $blocker_id, $blocked_id );
+		$this->unfollow( $blocked_id, $blocker_id );
+
+		return false !== $inserted;
+	}
+
+	/**
+	 * Undo a block.
+	 *
+	 * @param int $blocker_id Who blocked.
+	 * @param int $blocked_id Who was blocked.
+	 */
+	public function unblock( int $blocker_id, int $blocked_id ): bool {
+		global $wpdb;
+
+		return (bool) $wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			ShortsSchema::blocks(),
+			array(
+				'blocker_id' => $blocker_id,
+				'blocked_id' => $blocked_id,
+			)
+		);
+	}
+
+	/**
+	 * Whether either side blocked the other.
+	 *
+	 * @param int $a One account.
+	 * @param int $b The other.
+	 */
+	public function blocked_between( int $a, int $b ): bool {
+		global $wpdb;
+
+		if ( $a <= 0 || $b <= 0 ) {
+			return false;
+		}
+
+		$found = $wpdb->get_var(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+				'SELECT id FROM ' . ShortsSchema::blocks() . '
+				 WHERE ( blocker_id = %d AND blocked_id = %d ) OR ( blocker_id = %d AND blocked_id = %d )',
+				$a,
+				$b,
+				$b,
+				$a
+			)
+		);
+
+		return null !== $found;
+	}
+
+	/**
+	 * The accounts one viewer blocked, newest first.
+	 *
+	 * @param int $blocker_id Viewer.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function blocked_users( int $blocker_id ): array {
+		global $wpdb;
+
+		if ( $blocker_id <= 0 ) {
+			return array();
+		}
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+				'SELECT blocked_id, created_at FROM ' . ShortsSchema::blocks() . '
+				 WHERE blocker_id = %d ORDER BY created_at DESC, id DESC',
+				$blocker_id
+			),
+			ARRAY_A
+		);
+
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
 	 * Accounts on one side of the follow graph.
 	 *
 	 * @param int    $user_id   Account.
@@ -1317,7 +2294,7 @@ final class ShortsRepository {
 	 * @param int    $offset How many to skip.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function search( string $query, int $limit = 20, int $offset = 0 ): array {
+	public function search( string $query, int $limit = 20, int $offset = 0, int $viewer = 0 ): array {
 		global $wpdb;
 
 		$query = trim( $query );
@@ -1330,9 +2307,9 @@ final class ShortsRepository {
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
-				"SELECT * FROM {$shorts}
-				 WHERE published = 1 AND description LIKE %s
-				 ORDER BY like_count DESC, created_at DESC, id DESC
+				"SELECT s.* FROM {$shorts} s
+				 WHERE s.published = 1 AND s.description LIKE %s AND {$this->visible_sql( $viewer, 's' )}
+				 ORDER BY s.like_count DESC, s.created_at DESC, s.id DESC
 				 LIMIT %d OFFSET %d",
 				$like,
 				$this->page_size( $limit ),
@@ -1385,7 +2362,7 @@ final class ShortsRepository {
 	 * @param int    $limit How many.
 	 * @return array<int, array{tag: string, key: string, count: int}>
 	 */
-	public function search_tags( string $query, int $limit = 20 ): array {
+	public function search_tags( string $query, int $limit = 20, int $viewer = 0 ): array {
 		global $wpdb;
 
 		$key = Hashtag::key( $query );
@@ -1402,7 +2379,7 @@ final class ShortsRepository {
 				"SELECT t.tag_key, MAX(t.tag) AS tag, COUNT(*) AS uses
 				 FROM {$tags} t
 				 INNER JOIN {$shorts} s ON s.id = t.short_id AND s.published = 1
-				 WHERE t.tag_key LIKE %s
+				 WHERE t.tag_key LIKE %s AND {$this->visible_sql( $viewer, 's' )}
 				 GROUP BY t.tag_key
 				 ORDER BY uses DESC
 				 LIMIT %d",
@@ -1438,11 +2415,12 @@ final class ShortsRepository {
 	 *
 	 * Your own actions are left out: nobody needs telling they liked something.
 	 *
-	 * @param int $user_id Whose bell this is.
-	 * @param int $limit   How many.
+	 * @param int    $user_id Whose bell this is.
+	 * @param int    $limit   How many.
+	 * @param string $kind    all, likes, comments, mentions or followers.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function notifications( int $user_id, int $limit = 40 ): array {
+	public function notifications( int $user_id, int $limit = 40, string $kind = 'all' ): array {
 		global $wpdb;
 
 		if ( $user_id <= 0 ) {
@@ -1454,6 +2432,30 @@ final class ShortsRepository {
 		$likes    = ShortsSchema::likes();
 		$comments = ShortsSchema::comments();
 		$follows  = ShortsSchema::follows();
+		$reposts  = ShortsSchema::reposts();
+		$clikes   = ShortsSchema::comment_likes();
+		$mentions = ShortsSchema::mentions();
+
+		// The tab names in the app, not the row types: one tab can gather two
+		// row types (a comment and its reply), and the client should not have
+		// to know that.
+		$groups = array(
+			'likes'     => array( 'like', 'comment_like' ),
+			'comments'  => array( 'comment', 'comment_reply' ),
+			'mentions'  => array( 'mention' ),
+			'followers' => array( 'follow' ),
+		);
+
+		$wanted = $groups[ $kind ] ?? null;
+
+		/**
+		 * Whether a kind survives the current filter.
+		 *
+		 * @param string $row_kind Kind about to be added.
+		 */
+		$keep = static function ( string $row_kind ) use ( $wanted ): bool {
+			return null === $wanted || in_array( $row_kind, $wanted, true );
+		};
 
 		$rows = array();
 
@@ -1516,9 +2518,131 @@ final class ShortsRepository {
 			$rows[]      = $row;
 		}
 
-		// Merged here rather than in a UNION: three small indexed reads beat
-		// one query the planner has to sort across three tables, and this is
-		// at most a hundred and twenty rows in memory.
+		if ( $keep( 'mention' ) ) {
+			$tagged = $wpdb->get_results(
+				$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+					"SELECT COALESCE( NULLIF( c.user_id, 0 ), s.user_id ) AS actor_id,
+					        m.created_at, m.short_id, COALESCE( c.body, '' ) AS body
+					 FROM {$mentions} m
+					 INNER JOIN {$shorts} s ON s.id = m.short_id
+					 LEFT JOIN {$comments} c ON c.id = m.comment_id
+					 WHERE m.user_id = %d
+					 ORDER BY m.created_at DESC, m.id DESC
+					 LIMIT %d",
+					$user_id,
+					$limit
+				),
+				ARRAY_A
+			);
+
+			foreach ( is_array( $tagged ) ? $tagged : array() as $row ) {
+				if ( (int) $row['actor_id'] !== $user_id ) {
+					$row['kind'] = 'mention';
+					$rows[]      = $row;
+				}
+			}
+		}
+
+		if ( $keep( 'repost' ) ) {
+			$shared = $wpdb->get_results(
+				$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+					"SELECT r.user_id AS actor_id, r.created_at, r.short_id, '' AS body
+					 FROM {$reposts} r
+					 INNER JOIN {$shorts} s ON s.id = r.short_id
+					 WHERE s.user_id = %d AND r.user_id <> %d
+					 ORDER BY r.created_at DESC, r.id DESC
+					 LIMIT %d",
+					$user_id,
+					$user_id,
+					$limit
+				),
+				ARRAY_A
+			);
+
+			foreach ( is_array( $shared ) ? $shared : array() as $row ) {
+				$row['kind'] = 'repost';
+				$rows[]      = $row;
+			}
+		}
+
+		if ( $keep( 'comment_reply' ) ) {
+			$replies = $wpdb->get_results(
+				$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+					"SELECT r.user_id AS actor_id, r.created_at, r.short_id, r.body
+					 FROM {$comments} r
+					 INNER JOIN {$comments} mine ON mine.id = r.parent_id
+					 WHERE mine.user_id = %d AND r.user_id <> %d
+					 ORDER BY r.created_at DESC, r.id DESC
+					 LIMIT %d",
+					$user_id,
+					$user_id,
+					$limit
+				),
+				ARRAY_A
+			);
+
+			foreach ( is_array( $replies ) ? $replies : array() as $row ) {
+				$row['kind'] = 'comment_reply';
+				$rows[]      = $row;
+			}
+		}
+
+		if ( $keep( 'comment_like' ) ) {
+			$cheered = $wpdb->get_results(
+				$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+					"SELECT cl.user_id AS actor_id, cl.created_at, c.short_id, '' AS body
+					 FROM {$clikes} cl
+					 INNER JOIN {$comments} c ON c.id = cl.comment_id
+					 WHERE c.user_id = %d AND cl.user_id <> %d
+					 ORDER BY cl.created_at DESC, cl.id DESC
+					 LIMIT %d",
+					$user_id,
+					$user_id,
+					$limit
+				),
+				ARRAY_A
+			);
+
+			foreach ( is_array( $cheered ) ? $cheered : array() as $row ) {
+				$row['kind'] = 'comment_like';
+				$rows[]      = $row;
+			}
+		}
+
+		if ( $keep( 'pin' ) ) {
+			$pinned = $wpdb->get_results(
+				$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+					"SELECT s.user_id AS actor_id, s.pinned_at AS created_at, c.short_id, c.body
+					 FROM {$comments} c
+					 INNER JOIN {$shorts} s ON s.id = c.short_id
+					 WHERE c.user_id = %d AND c.pinned = 1 AND s.user_id <> %d AND s.pinned_at IS NOT NULL
+					 ORDER BY s.pinned_at DESC
+					 LIMIT %d",
+					$user_id,
+					$user_id,
+					$limit
+				),
+				ARRAY_A
+			);
+
+			foreach ( is_array( $pinned ) ? $pinned : array() as $row ) {
+				$row['kind'] = 'pin';
+				$rows[]      = $row;
+			}
+		}
+
+		// Merged here rather than in a UNION: small indexed reads beat one query
+		// the planner has to sort across six tables, and this is at most a few
+		// hundred rows in memory.
+		if ( null !== $wanted ) {
+			$rows = array_values(
+				array_filter(
+					$rows,
+					static fn( array $row ): bool => in_array( (string) $row['kind'], $wanted, true )
+				)
+			);
+		}
+
 		usort(
 			$rows,
 			static fn( array $a, array $b ): int => strcmp( (string) $b['created_at'], (string) $a['created_at'] )

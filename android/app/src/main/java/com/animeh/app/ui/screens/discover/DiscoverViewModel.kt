@@ -77,12 +77,31 @@ class DiscoverViewModel @Inject constructor(
     private var page = 1
     private var endReached = false
 
+    private val staleness = com.animeh.app.core.Staleness(maxAgeMillis = 5 * 60 * 1000L).also { it.loaded() }
+
     init {
         loadGenres(_filters.value.kind)
 
         // Opens on the catalogue rather than on an empty screen asking to be
         // typed into. Browsing is the point of this tab; searching is one of
         // the things you can do once you are here.
+        scheduleSearch(0)
+
+        viewModelScope.launch {
+            com.animeh.app.core.DataChanges.events.collect { kind ->
+                if (kind == com.animeh.app.core.DataChanges.Kind.CATALOG) staleness.invalidate()
+            }
+        }
+    }
+
+    /**
+     * Back on the tab: an anime added since the list was drawn shows up.
+     * Only the first page, and only when it is stale — a viewer scrolled
+     * fifty titles down keeps their place unless something actually changed.
+     */
+    fun onResumed() {
+        if (!staleness.isStale) return
+        staleness.loaded()
         scheduleSearch(0)
     }
 

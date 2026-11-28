@@ -22,9 +22,12 @@ namespace Animeh\Rest;
 use Animeh\Storage\B2Client;
 use Animeh\Storage\LogRepository;
 use Animeh\Storage\Notifier;
+use Animeh\Storage\ShortsLibraryRepository;
 use Animeh\Storage\ShortsRepository;
 use Animeh\Storage\StorageSettings;
 use Animeh\Support\Hashtag;
+use Animeh\Support\ImageBrightness;
+use Animeh\Support\Schedule;
 use Animeh\Support\StorageKey;
 use WP_Error;
 use WP_REST_Request;
@@ -131,7 +134,7 @@ final class ShortsController {
 					'tab'      => array(
 						'type'    => 'string',
 						'default' => 'foryou',
-						'enum'    => array( 'foryou', 'following' ),
+						'enum'    => array( 'foryou', 'following', 'friends' ),
 					),
 					'offset'   => array( 'type' => 'integer', 'default' => 0, 'sanitize_callback' => 'absint' ),
 					'per_page' => array( 'type' => 'integer', 'default' => 10, 'sanitize_callback' => 'absint' ),
@@ -174,6 +177,8 @@ final class ShortsController {
 					'size'        => array( 'type' => 'integer', 'default' => 0, 'sanitize_callback' => 'absint' ),
 					'sound_title' => array( 'type' => 'string', 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ),
 					'sound_id'    => array( 'type' => 'integer', 'default' => 0, 'sanitize_callback' => 'absint' ),
+					'stitch_of'   => array( 'type' => 'integer', 'default' => 0, 'sanitize_callback' => 'absint' ),
+					'publish_at'  => array( 'type' => 'string', 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ),
 					'adult'       => array( 'type' => 'boolean', 'default' => false ),
 					'fit_mode'    => array(
 						'type'    => 'string',
@@ -191,6 +196,19 @@ final class ShortsController {
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'upload_cover' ),
 				'permission_callback' => $guard,
+				'args'                => array(
+					'id' => array( 'required' => true, 'type' => 'integer', 'sanitize_callback' => 'absint' ),
+				),
+			)
+		);
+
+		register_rest_route(
+			$namespace,
+			'/shorts/(?P<id>\d+)/download',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'download' ),
+				'permission_callback' => '__return_true',
 				'args'                => array(
 					'id' => array( 'required' => true, 'type' => 'integer', 'sanitize_callback' => 'absint' ),
 				),
@@ -293,6 +311,11 @@ final class ShortsController {
 						'parent'   => array( 'type' => 'integer', 'default' => 0, 'sanitize_callback' => 'absint' ),
 						'offset'   => array( 'type' => 'integer', 'default' => 0, 'sanitize_callback' => 'absint' ),
 						'per_page' => array( 'type' => 'integer', 'default' => 20, 'sanitize_callback' => 'absint' ),
+						'sort'     => array(
+							'type'    => 'string',
+							'default' => 'top',
+							'enum'    => array( 'top', 'new' ),
+						),
 					),
 				),
 				array(
@@ -380,6 +403,21 @@ final class ShortsController {
 			)
 		);
 
+		// Renaming a sound: its creator, or a moderator.
+		register_rest_route(
+			$namespace,
+			'/shorts/sounds/(?P<id>\d+)/rename',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'rename_sound' ),
+				'permission_callback' => $guard,
+				'args'                => array(
+					'id'    => array( 'required' => true, 'type' => 'integer', 'sanitize_callback' => 'absint' ),
+					'title' => array( 'required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+				),
+			)
+		);
+
 		register_rest_route(
 			$namespace,
 			'/shorts/users/(?P<id>\d+)',
@@ -391,6 +429,22 @@ final class ShortsController {
 					'id'       => array( 'required' => true, 'type' => 'integer', 'sanitize_callback' => 'absint' ),
 					'offset'   => array( 'type' => 'integer', 'default' => 0, 'sanitize_callback' => 'absint' ),
 					'per_page' => array( 'type' => 'integer', 'default' => 21, 'sanitize_callback' => 'absint' ),
+				),
+			)
+		);
+
+		// The playlists a profile shows. Playlists carry no privacy column, so
+		// every one of them is public — asking somebody else's account only
+		// reveals lists they could already see on the profile.
+		register_rest_route(
+			$namespace,
+			'/shorts/users/(?P<id>\d+)/playlists',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'user_playlists' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'id' => array( 'required' => true, 'type' => 'integer', 'sanitize_callback' => 'absint' ),
 				),
 			)
 		);
@@ -414,6 +468,61 @@ final class ShortsController {
 			)
 		);
 
+		// Creators to suggest when the friends feed has nothing in it.
+		register_rest_route(
+			$namespace,
+			'/shorts/users/suggest',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'suggest' ),
+				'permission_callback' => $guard,
+				'args'                => array(
+					'q' => array( 'type' => 'string', 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ),
+				),
+			)
+		);
+
+		// The creator's one pinned comment on a video.
+		register_rest_route(
+			$namespace,
+			'/shorts/comments/(?P<id>\d+)/pin',
+			array(
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'pin_comment' ),
+					'permission_callback' => $guard,
+					'args'                => $this->id_arg(),
+				),
+				array(
+					'methods'             => WP_REST_Server::DELETABLE,
+					'callback'            => array( $this, 'unpin_comment' ),
+					'permission_callback' => $guard,
+					'args'                => $this->id_arg(),
+				),
+			)
+		);
+
+		// A private downvote: it moves a comment down the top sort and is
+		// never rendered as a count.
+		register_rest_route(
+			$namespace,
+			'/shorts/comments/(?P<id>\d+)/dislike',
+			array(
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'dislike_comment' ),
+					'permission_callback' => $guard,
+					'args'                => $this->id_arg(),
+				),
+				array(
+					'methods'             => WP_REST_Server::DELETABLE,
+					'callback'            => array( $this, 'undislike_comment' ),
+					'permission_callback' => $guard,
+					'args'                => $this->id_arg(),
+				),
+			)
+		);
+
 		register_rest_route(
 			$namespace,
 			'/shorts/search',
@@ -422,7 +531,29 @@ final class ShortsController {
 				'callback'            => array( $this, 'search' ),
 				'permission_callback' => '__return_true',
 				'args'                => array(
-					'q' => array( 'required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+					'q'      => array( 'required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+					// `top` is the mixed page the app shows first; the other
+					// values are the tabs above it, one section each.
+					'type'   => array(
+						'type'    => 'string',
+						'default' => 'top',
+						'enum'    => array( 'top', 'videos', 'tags', 'sounds', 'creators' ),
+					),
+					'offset' => array( 'type' => 'integer', 'default' => 0, 'sanitize_callback' => 'absint' ),
+				),
+			)
+		);
+
+		register_rest_route(
+			$namespace,
+			'/shorts/explore',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'explore' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'offset'   => array( 'type' => 'integer', 'default' => 0, 'sanitize_callback' => 'absint' ),
+					'per_page' => array( 'type' => 'integer', 'default' => 20, 'sanitize_callback' => 'absint' ),
 				),
 			)
 		);
@@ -472,6 +603,13 @@ final class ShortsController {
 				'methods'             => WP_REST_Server::READABLE,
 				'callback'            => array( $this, 'notifications' ),
 				'permission_callback' => $guard,
+				'args'                => array(
+					'kind' => array(
+						'type'    => 'string',
+						'default' => 'all',
+						'enum'    => array( 'all', 'likes', 'comments', 'mentions', 'followers' ),
+					),
+				),
 			)
 		);
 
@@ -499,8 +637,11 @@ final class ShortsController {
 					'callback'            => array( $this, 'save_profile' ),
 					'permission_callback' => $guard,
 					'args'                => array(
-						'bio'  => array( 'type' => 'string', 'default' => '' ),
-						'link' => array( 'type' => 'string', 'default' => '' ),
+						'bio'           => array( 'type' => 'string', 'default' => '' ),
+						'link'          => array( 'type' => 'string', 'default' => '' ),
+						// No default: the app decides whether it is touching them.
+						'liked_public'  => array( 'type' => 'boolean' ),
+						'profile_views' => array( 'type' => 'boolean' ),
 					),
 				),
 			)
@@ -547,16 +688,44 @@ final class ShortsController {
 		$per_page = (int) $request->get_param( 'per_page' );
 		$offset   = (int) $request->get_param( 'offset' );
 
-		$rows = 'following' === (string) $request->get_param( 'tab' )
-			? $repo->following_feed( $user_id, $per_page, $offset )
-			: $repo->for_you( $user_id, $per_page, $offset );
+		$tab = (string) $request->get_param( 'tab' );
 
-		return new WP_REST_Response(
-			array(
-				'items' => $this->payloads( $rows, $repo, $user_id ),
-				'tab'   => (string) $request->get_param( 'tab' ),
-			)
+		if ( 'following' === $tab ) {
+			$rows = $repo->following_feed( $user_id, $per_page, $offset );
+		} elseif ( 'friends' === $tab ) {
+			$rows = $repo->friends_feed( $user_id, $per_page, $offset );
+		} else {
+			$rows = $repo->for_you( $user_id, $per_page, $offset );
+		}
+
+		$response = array(
+			'items' => $this->payloads( $rows, $repo, $user_id ),
+			'tab'   => $tab,
 		);
+
+		// An empty friends tab is the moment to offer somebody to follow, not a
+		// dead screen: the app shows these under "Keşfet".
+		if ( 'friends' === $tab && array() === $rows && $user_id > 0 ) {
+			$response['suggestions'] = array_map(
+				array( $this, 'creator_payload' ),
+				$repo->suggest_creators( $user_id, '', 5 )
+			);
+		}
+
+		return new WP_REST_Response( $response );
+	}
+
+	/**
+	 * The explore page: ranked discovery, no follow graph involved.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function explore( WP_REST_Request $request ): WP_REST_Response {
+		$repo   = new ShortsRepository();
+		$viewer = get_current_user_id();
+		$rows   = $repo->explore( (int) $request->get_param( 'per_page' ), (int) $request->get_param( 'offset' ), $viewer );
+
+		return new WP_REST_Response( array( 'items' => $this->payloads( $rows, $repo, $viewer ) ) );
 	}
 
 	/**
@@ -567,15 +736,78 @@ final class ShortsController {
 	 */
 	public function show( WP_REST_Request $request ) {
 		$repo  = new ShortsRepository();
-		$short = $repo->find( (int) $request->get_param( 'id' ) );
+		$short = $repo->find( (int) $request->get_param( 'id' ), get_current_user_id() );
 
 		if ( null === $short || ( empty( $short['published'] ) && ! $this->may_edit( $short ) ) ) {
 			return $this->not_found();
 		}
 
-		$items = $this->payloads( array( $short ), $repo, get_current_user_id() );
+		return new WP_REST_Response( $this->present( $short ) );
+	}
 
-		return new WP_REST_Response( $items[0] );
+	/**
+	 * One video row as the app wants it.
+	 *
+	 * Public so the share slug and the social routes can answer with the same
+	 * shape `/shorts/{id}` does instead of a second, drifting copy.
+	 *
+	 * @param array<string, mixed> $short Video row.
+	 * @return array<string, mixed>
+	 */
+	public function present( array $short ): array {
+		$items = $this->payloads( array( $short ), new ShortsRepository(), get_current_user_id() );
+
+		return $items[0];
+	}
+
+	/**
+	 * A download link for a video the creator allowed to be saved.
+	 *
+	 * The link is the same signed storage address the player uses, with a
+	 * longer life, because a download starts after the tap and may be saved
+	 * by the phone long after.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function download( WP_REST_Request $request ) {
+		$repo  = new ShortsRepository();
+		$short = $repo->find( (int) $request->get_param( 'id' ), get_current_user_id() );
+
+		if ( null === $short || empty( $short['published'] ) ) {
+			return $this->not_found();
+		}
+
+		if ( empty( $short['allow_download'] ) ) {
+			return new WP_Error(
+				'animeh_download_off',
+				__( 'Bu videoyu indirmeye izin verilmiyor.', 'animeh' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		$settings = StorageSettings::load();
+		$client   = $settings->is_configured() ? new B2Client( $settings ) : null;
+		$key      = (string) $short['storage_key'];
+
+		$url = $this->url_for( $key, $settings, $client );
+
+		if ( '' === $url ) {
+			return new WP_Error(
+				'animeh_storage_unconfigured',
+				__( 'Depolama yapılandırılmamış.', 'animeh' ),
+				array( 'status' => 503 )
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'url'        => $url,
+				'filename'   => 'animeh-' . (int) $short['id'] . '.mp4',
+				'mime'       => (string) ( $short['mime'] ?? 'video/mp4' ),
+				'expires_in' => DAY_IN_SECONDS,
+			)
+		);
 	}
 
 	/**
@@ -586,7 +818,7 @@ final class ShortsController {
 	 */
 	public function update( WP_REST_Request $request ) {
 		$repo  = new ShortsRepository();
-		$short = $repo->find( (int) $request->get_param( 'id' ) );
+		$short = $repo->find( (int) $request->get_param( 'id' ), get_current_user_id() );
 
 		if ( null === $short ) {
 			return $this->not_found();
@@ -597,13 +829,22 @@ final class ShortsController {
 		}
 
 		if ( null !== $request->get_param( 'description' ) ) {
-			$repo->set_description(
-				(int) $short['id'],
-				$this->clamp( (string) $request->get_param( 'description' ), self::MAX_DESCRIPTION )
-			);
+			$description = $this->clamp( (string) $request->get_param( 'description' ), self::MAX_DESCRIPTION );
+			$repo->set_description( (int) $short['id'], $description );
+
+			// An edit replaces the caption, so it replaces who it names too.
+			$this->notify_mentions( $repo, (int) $short['id'], 0, get_current_user_id(), $description );
 		}
 
-		$fresh = $repo->find( (int) $short['id'] );
+		$repo->set_settings(
+			(int) $short['id'],
+			array_intersect_key(
+				$request->get_params(),
+				array_flip( array( 'privacy', 'allow_comments', 'allow_stitch', 'allow_download', 'cover_text', 'publish_at' ) )
+			)
+		);
+
+		$fresh = $repo->find( (int) $short['id'], get_current_user_id() );
 		$items = $this->payloads( array( $fresh ?? $short ), $repo, get_current_user_id() );
 
 		return new WP_REST_Response( $items[0] );
@@ -617,7 +858,7 @@ final class ShortsController {
 	 */
 	public function destroy( WP_REST_Request $request ) {
 		$repo  = new ShortsRepository();
-		$short = $repo->find( (int) $request->get_param( 'id' ) );
+		$short = $repo->find( (int) $request->get_param( 'id' ), get_current_user_id() );
 
 		if ( null === $short ) {
 			return $this->not_found();
@@ -804,6 +1045,23 @@ final class ShortsController {
 
 		$description = $this->clamp( (string) $request->get_param( 'description' ), self::MAX_DESCRIPTION );
 
+		// A scheduled video is recorded now and opened later. Both bounds are
+		// deliberate: sooner than ten minutes and the app's own upload time
+		// makes the promise a lie; further than thirty days and nobody
+		// remembers what they scheduled.
+		$publish_at = null;
+		$wanted     = trim( (string) $request->get_param( 'publish_at' ) );
+
+		if ( '' !== $wanted ) {
+			$parsed = $this->parse_publish_at( $wanted );
+
+			if ( is_wp_error( $parsed ) ) {
+				return $parsed;
+			}
+
+			$publish_at = $parsed;
+		}
+
 		// A slug that got taken between signing and finishing — two uploads in
 		// the same second — would fail the unique key, so it is checked again
 		// rather than trusted from the first call.
@@ -813,8 +1071,36 @@ final class ShortsController {
 		}
 
 		$sound_id = (int) $request->get_param( 'sound_id' );
-		if ( $sound_id > 0 && null === $repo->sound( $sound_id ) ) {
-			$sound_id = 0;
+
+		if ( $sound_id > 0 ) {
+			$sound = $repo->sound( $sound_id );
+
+			if ( null === $sound ) {
+				$sound_id = 0;
+			} elseif ( (int) $sound['origin_short_id'] > 0 && null === $repo->find( (int) $sound['origin_short_id'], $user_id ) ) {
+				// The sound is played from a video. If that video has since gone
+				// private or the pair is blocked, reusing the sound would hand the
+				// audio out through the back door.
+				return new WP_Error(
+					'SOUND_OFF',
+					__( 'Bu sesin kaynağı artık kullanılamıyor.', 'animeh' ),
+					array( 'status' => 403 )
+				);
+			}
+		}
+
+		$stitch_of = (int) $request->get_param( 'stitch_of' );
+
+		if ( $stitch_of > 0 ) {
+			$source = $repo->find( $stitch_of, $user_id );
+
+			if ( null === $source || empty( $source['allow_stitch'] ) ) {
+				return new WP_Error(
+					'STITCH_OFF',
+					__( 'Bu video dikişe izin vermiyor.', 'animeh' ),
+					array( 'status' => 403 )
+				);
+			}
 		}
 
 		if ( 0 === $sound_id ) {
@@ -845,6 +1131,8 @@ final class ShortsController {
 				'published'   => true,
 				'adult'       => (bool) $request->get_param( 'adult' ),
 				'fit_mode'    => (string) $request->get_param( 'fit_mode' ),
+				'publish_at'  => null === $publish_at ? '' : $publish_at,
+				'stitch_of'   => $stitch_of,
 			)
 		);
 
@@ -860,7 +1148,9 @@ final class ShortsController {
 			$repo->attach_sound( $sound_id, $id );
 		}
 
-		$short = $repo->find( $id );
+		$this->notify_mentions( $repo, (int) $id, 0, $user_id, $description );
+
+		$short = $repo->find( $id, $user_id );
 		$items = $this->payloads( array( $short ), $repo, $user_id );
 
 		return new WP_REST_Response( $items[0], 201 );
@@ -964,7 +1254,7 @@ final class ShortsController {
 		}
 
 		$repo  = new ShortsRepository();
-		$short = $repo->find( (int) $request->get_param( 'id' ) );
+		$short = $repo->find( (int) $request->get_param( 'id' ), get_current_user_id() );
 
 		if ( null === $short ) {
 			return $this->not_found();
@@ -1017,7 +1307,7 @@ final class ShortsController {
 			array( 'id' => (int) $short['id'] )
 		);
 
-		$fresh = $repo->find( (int) $short['id'] );
+		$fresh = $repo->find( (int) $short['id'], get_current_user_id() );
 		$items = $this->payloads( array( $fresh ?? $short ), $repo, get_current_user_id() );
 
 		return new WP_REST_Response( $items[0] );
@@ -1073,7 +1363,7 @@ final class ShortsController {
 	 */
 	public function view( WP_REST_Request $request ) {
 		$repo  = new ShortsRepository();
-		$short = $repo->find( (int) $request->get_param( 'id' ) );
+		$short = $repo->find( (int) $request->get_param( 'id' ), get_current_user_id() );
 
 		if ( null === $short ) {
 			return $this->not_found();
@@ -1094,7 +1384,7 @@ final class ShortsController {
 	 */
 	public function comments( WP_REST_Request $request ) {
 		$repo  = new ShortsRepository();
-		$short = $repo->find( (int) $request->get_param( 'id' ) );
+		$short = $repo->find( (int) $request->get_param( 'id' ), get_current_user_id() );
 
 		if ( null === $short ) {
 			return $this->not_found();
@@ -1104,13 +1394,15 @@ final class ShortsController {
 			(int) $short['id'],
 			(int) $request->get_param( 'parent' ),
 			(int) $request->get_param( 'per_page' ),
-			(int) $request->get_param( 'offset' )
+			(int) $request->get_param( 'offset' ),
+			'new' === (string) $request->get_param( 'sort' ) ? 'new' : 'top'
 		);
 
 		return new WP_REST_Response(
 			array(
-				'items' => $this->comment_payloads( $rows, $repo, get_current_user_id() ),
-				'total' => (int) $short['comment_count'],
+				'items'            => $this->comment_payloads( $rows, $repo, get_current_user_id() ),
+				'total'            => (int) $short['comment_count'],
+				'comments_enabled' => ! empty( $short['allow_comments'] ),
 			)
 		);
 	}
@@ -1122,11 +1414,32 @@ final class ShortsController {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function add_comment( WP_REST_Request $request ) {
-		$repo  = new ShortsRepository();
-		$short = $repo->find( (int) $request->get_param( 'id' ) );
+		$repo    = new ShortsRepository();
+		$user_id = get_current_user_id();
+		$owner   = $repo->short_owner( (int) $request->get_param( 'id' ) );
+
+		// Checked before find(): find() hides a blocked creator's video as a
+		// 404, and the plan wants a block to say so plainly.
+		if ( $owner > 0 && $user_id > 0 && $repo->blocked_between( $user_id, $owner ) ) {
+			return new WP_Error(
+				'BLOCKED',
+				__( 'Bu hesapla etkileşim kuramazsın.', 'animeh' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		$short = $repo->find( (int) $request->get_param( 'id' ), $user_id );
 
 		if ( null === $short || empty( $short['published'] ) ) {
 			return $this->not_found();
+		}
+
+		if ( empty( $short['allow_comments'] ) ) {
+			return new WP_Error(
+				'animeh_comments_off',
+				__( 'Bu videoda yorumlar kapalı.', 'animeh' ),
+				array( 'status' => 403 )
+			);
 		}
 
 		$body = trim( $this->clamp( (string) $request->get_param( 'body' ), self::MAX_COMMENT ) );
@@ -1134,12 +1447,14 @@ final class ShortsController {
 			return new WP_Error( 'animeh_empty_comment', __( 'Yorum boş olamaz.', 'animeh' ), array( 'status' => 400 ) );
 		}
 
-		$user_id = get_current_user_id();
-
 		$id = $repo->add_comment( (int) $short['id'], $user_id, $body, (int) $request->get_param( 'parent' ) );
 		if ( is_wp_error( $id ) ) {
 			return $id;
 		}
+
+		// Who was named in it. A block between the two is handled inside the
+		// repository, so a mention is never a way around one.
+		$this->notify_mentions( $repo, (int) $short['id'], (int) $id, $user_id, $body );
 
 		// The creator hears about it, unless the creator is the one typing.
 		if ( (int) $short['user_id'] !== $user_id ) {
@@ -1178,7 +1493,7 @@ final class ShortsController {
 			return $this->not_found();
 		}
 
-		$short   = $repo->find( (int) $comment['short_id'] );
+		$short   = $repo->find( (int) $comment['short_id'], get_current_user_id() );
 		$user_id = get_current_user_id();
 
 		// Its author, the video's creator, or a moderator. The middle one is
@@ -1224,18 +1539,19 @@ final class ShortsController {
 	 * @param WP_REST_Request $request Request.
 	 */
 	public function tag_page( WP_REST_Request $request ): WP_REST_Response {
-		$repo = new ShortsRepository();
-		$tag  = (string) $request->get_param( 'tag' );
+		$repo   = new ShortsRepository();
+		$tag    = (string) $request->get_param( 'tag' );
+		$viewer = get_current_user_id();
 
-		$summary = $repo->tag_summary( $tag );
-		$rows    = $repo->by_tag( $tag, (int) $request->get_param( 'per_page' ), (int) $request->get_param( 'offset' ) );
+		$summary = $repo->tag_summary( $tag, $viewer );
+		$rows    = $repo->by_tag( $tag, (int) $request->get_param( 'per_page' ), (int) $request->get_param( 'offset' ), $viewer );
 
 		return new WP_REST_Response(
 			array(
 				'tag'   => $summary['tag'],
 				'key'   => $summary['key'],
 				'count' => $summary['count'],
-				'items' => $this->payloads( $rows, $repo, get_current_user_id() ),
+				'items' => $this->payloads( $rows, $repo, $viewer ),
 			)
 		);
 	}
@@ -1244,7 +1560,7 @@ final class ShortsController {
 	 * The most used tags.
 	 */
 	public function trending_tags(): WP_REST_Response {
-		return new WP_REST_Response( array( 'items' => ( new ShortsRepository() )->trending_tags() ) );
+		return new WP_REST_Response( array( 'items' => ( new ShortsRepository() )->trending_tags( 20, get_current_user_id() ) ) );
 	}
 
 	/**
@@ -1273,6 +1589,59 @@ final class ShortsController {
 				'items' => $this->payloads( $rows, $repo, get_current_user_id() ),
 			)
 		);
+	}
+
+	/**
+	 * Give a sound a new name.
+	 *
+	 * Only the account the sound came from may, or a moderator: a sound is
+	 * named on every video that uses it, so renaming somebody else's would be
+	 * writing on their work.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function rename_sound( WP_REST_Request $request ) {
+		$repo  = new ShortsRepository();
+		$sound = $repo->sound( (int) $request->get_param( 'id' ) );
+
+		if ( null === $sound ) {
+			return $this->not_found();
+		}
+
+		if ( ! $this->may_rename( $sound ) ) {
+			return $this->forbidden();
+		}
+
+		$title = $this->clamp( trim( (string) $request->get_param( 'title' ) ), self::MAX_SOUND_TITLE );
+
+		if ( '' === $title ) {
+			return new WP_Error( 'VALIDATION_ERROR', __( 'Sese bir ad ver.', 'animeh' ), array( 'status' => 400 ) );
+		}
+
+		$repo->rename_sound( (int) $sound['id'], $title );
+
+		$sound['title'] = $title;
+
+		return new WP_REST_Response( array( 'sound' => $this->sound_payload( $sound, $repo ) ) );
+	}
+
+	/**
+	 * Longest sound name, in characters.
+	 */
+	private const MAX_SOUND_TITLE = 80;
+
+	/**
+	 * Whether the current account may rename a sound.
+	 *
+	 * @param array<string, mixed> $sound Sound row.
+	 */
+	private function may_rename( array $sound ): bool {
+		$user_id = get_current_user_id();
+
+		return ( $user_id > 0 && (int) $sound['created_by'] === $user_id )
+			|| current_user_can( Permissions::MODERATE )
+			|| Permissions::current_user_can_manage();
 	}
 
 	/**
@@ -1305,6 +1674,31 @@ final class ShortsController {
 	}
 
 	/**
+	 * One account's public playlists.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function user_playlists( WP_REST_Request $request ) {
+		$target = (int) $request->get_param( 'id' );
+
+		if ( ! get_userdata( $target ) instanceof WP_User ) {
+			return $this->not_found();
+		}
+
+		$items = array();
+
+		foreach ( ( new ShortsLibraryRepository() )->playlists_by_user( $target ) as $row ) {
+			$items[] = array(
+				'id'         => (int) $row['id'],
+				'name'       => (string) $row['name'],
+				'created_at' => (string) $row['created_at'],
+			);
+		}
+
+		return new WP_REST_Response( array( 'items' => $items ) );
+	}
+
+	/**
 	 * Follow somebody.
 	 *
 	 * @param WP_REST_Request $request Request.
@@ -1326,7 +1720,17 @@ final class ShortsController {
 			return $this->not_found();
 		}
 
-		$repo    = new ShortsRepository();
+		$repo = new ShortsRepository();
+
+		// A block is a wall in both directions: neither side follows the other.
+		if ( $repo->blocked_between( $viewer, $target ) ) {
+			return new WP_Error(
+				'BLOCKED',
+				__( 'Bu hesapla etkileşim kuramazsın.', 'animeh' ),
+				array( 'status' => 403 )
+			);
+		}
+
 		$changed = $repo->follow( $viewer, $target );
 
 		if ( $changed ) {
@@ -1378,30 +1782,43 @@ final class ShortsController {
 	 * @param WP_REST_Request $request Request.
 	 */
 	public function search( WP_REST_Request $request ): WP_REST_Response {
-		$repo  = new ShortsRepository();
-		$query = (string) $request->get_param( 'q' );
+		$repo   = new ShortsRepository();
+		$query  = (string) $request->get_param( 'q' );
+		$type   = (string) $request->get_param( 'type' );
+		$offset = (int) $request->get_param( 'offset' );
+		$viewer = get_current_user_id();
 
-		$creators = array();
-		foreach ( $this->search_users( $query ) as $user_id ) {
-			$creators[] = array(
-				'creator' => $this->creator_payload( $user_id ),
-				'stats'   => $repo->stats( $user_id ),
-			);
-		}
-
-		$sounds = array();
-		foreach ( $repo->search_sounds( $query ) as $sound ) {
-			$sounds[] = $this->sound_payload( $sound, $repo );
-		}
-
-		return new WP_REST_Response(
-			array(
-				'videos'   => $this->payloads( $repo->search( $query ), $repo, get_current_user_id() ),
-				'tags'     => $repo->search_tags( $query ),
-				'sounds'   => $sounds,
-				'creators' => $creators,
-			)
+		$out = array(
+			'videos'   => array(),
+			'tags'     => array(),
+			'sounds'   => array(),
+			'creators' => array(),
 		);
+
+		if ( 'top' === $type || 'videos' === $type ) {
+			$out['videos'] = $this->payloads( $repo->search( $query, 20, $offset, $viewer ), $repo, $viewer );
+		}
+
+		if ( 'top' === $type || 'tags' === $type ) {
+			$out['tags'] = $repo->search_tags( $query, 20, $viewer );
+		}
+
+		if ( 'top' === $type || 'sounds' === $type ) {
+			foreach ( $repo->search_sounds( $query ) as $sound ) {
+				$out['sounds'][] = $this->sound_payload( $sound, $repo );
+			}
+		}
+
+		if ( 'top' === $type || 'creators' === $type ) {
+			foreach ( $this->search_users( $query ) as $user_id ) {
+				$out['creators'][] = array(
+					'creator' => $this->creator_payload( $user_id ),
+					'stats'   => $repo->stats( $user_id ),
+				);
+			}
+		}
+
+		return new WP_REST_Response( $out );
 	}
 
 	/* ── Mine ────────────────────────────────────────────────────────── */
@@ -1461,11 +1878,13 @@ final class ShortsController {
 	 * nothing per-row to keep in step, and a notification that arrives while
 	 * the list is open is simply newer than the mark.
 	 */
-	public function notifications(): WP_REST_Response {
+	public function notifications( ?WP_REST_Request $request = null ): WP_REST_Response {
 		$user_id = get_current_user_id();
 		$repo    = new ShortsRepository();
 
-		$rows = $repo->notifications( $user_id );
+		$kind = null === $request ? 'all' : (string) ( $request->get_param( 'kind' ) ?? 'all' );
+
+		$rows = $repo->notifications( $user_id, 40, $kind );
 		$seen = (string) get_user_meta( $user_id, self::SEEN_META, true );
 
 		$people = array();
@@ -1508,7 +1927,37 @@ final class ShortsController {
 
 	/** What this account's AnimehTok profile says. */
 	public function my_profile(): WP_REST_Response {
-		return new WP_REST_Response( $this->creator_payload( get_current_user_id() ) );
+		$user_id = get_current_user_id();
+
+		return new WP_REST_Response(
+			array_merge(
+				$this->creator_payload( $user_id ),
+				array(
+					'liked_public'  => $this->meta_flag( $user_id, 'animeh_tok_liked_public', true ),
+					'profile_views' => $this->meta_flag( $user_id, 'animeh_tok_profile_views', true ),
+				)
+			)
+		);
+	}
+
+	/**
+	 * A yes/no user meta, with an explicit default for "never set".
+	 *
+	 * `get_user_meta()` answers '' both for "never set" and for "stored as the
+	 * empty string", and those two need different answers here.
+	 *
+	 * @param int    $user_id  Account.
+	 * @param string $key      Meta key.
+	 * @param bool   $fallback What an unset flag means.
+	 */
+	private function meta_flag( int $user_id, string $key, bool $fallback ): bool {
+		$value = get_user_meta( $user_id, $key, true );
+
+		if ( '' === $value || null === $value || false === $value ) {
+			return $fallback;
+		}
+
+		return in_array( (string) $value, array( '1', 'true' ), true );
 	}
 
 	/**
@@ -1530,7 +1979,17 @@ final class ShortsController {
 		update_user_meta( $user_id, self::BIO_META, $bio );
 		update_user_meta( $user_id, self::LINK_META, self::safe_link( (string) $request->get_param( 'link' ) ) );
 
-		return new WP_REST_Response( $this->creator_payload( $user_id ) );
+		// Absent means "leave it as it is": an old app that never sends these
+		// must not silently switch the flags back on.
+		if ( null !== $request->get_param( 'liked_public' ) ) {
+			update_user_meta( $user_id, 'animeh_tok_liked_public', rest_sanitize_boolean( $request->get_param( 'liked_public' ) ) ? '1' : '0' );
+		}
+
+		if ( null !== $request->get_param( 'profile_views' ) ) {
+			update_user_meta( $user_id, 'animeh_tok_profile_views', rest_sanitize_boolean( $request->get_param( 'profile_views' ) ) ? '1' : '0' );
+		}
+
+		return $this->my_profile();
 	}
 
 	/**
@@ -1605,7 +2064,7 @@ final class ShortsController {
 	 */
 	public function admin_delete( WP_REST_Request $request ) {
 		$repo  = new ShortsRepository();
-		$short = $repo->find( (int) $request->get_param( 'id' ) );
+		$short = $repo->find( (int) $request->get_param( 'id' ), get_current_user_id() );
 
 		if ( null === $short ) {
 			return $this->not_found();
@@ -1631,12 +2090,15 @@ final class ShortsController {
 	/**
 	 * Rows as the app wants them, with the viewer's relation to each.
 	 *
+	 * Public because the library and report controllers batch-build the same
+	 * `ShortDto` from their own queries; one presenter keeps the shape single.
+	 *
 	 * @param array<int, array<string, mixed>|null> $rows    Short rows.
 	 * @param ShortsRepository                      $repo    Repository.
 	 * @param int                                   $user_id Viewer.
 	 * @return array<int, array<string, mixed>>
 	 */
-	private function payloads( array $rows, ShortsRepository $repo, int $user_id ): array {
+	public function payloads( array $rows, ShortsRepository $repo, int $user_id ): array {
 		$rows = array_values( array_filter( $rows, 'is_array' ) );
 		if ( array() === $rows ) {
 			return array();
@@ -1677,6 +2139,17 @@ final class ShortsController {
 		}
 
 		$origin_map = $repo->find_many( $origins );
+
+		// A stitched video names the one it answers, so the app can show
+		// "dikiş: @creator" without a second request per card.
+		$stitch_ids = array();
+		foreach ( $rows as $row ) {
+			if ( (int) ( $row['stitch_of'] ?? 0 ) > 0 ) {
+				$stitch_ids[] = (int) $row['stitch_of'];
+			}
+		}
+
+		$stitch_map = $repo->find_many( $stitch_ids );
 
 		$settings = StorageSettings::load();
 		$client   = $settings->is_configured() ? new B2Client( $settings ) : null;
@@ -1721,9 +2194,18 @@ final class ShortsController {
 				'creator'       => $people[ $creator ],
 				'following'     => isset( $following[ $creator ] ),
 				'is_mine'       => $user_id > 0 && $user_id === $creator,
+				'pinned'        => ! empty( $row['pinned_at'] ),
+				'pinned_at'     => empty( $row['pinned_at'] ) ? null : (string) $row['pinned_at'],
 				'sound'         => null === $sound
 					? null
 					: $this->sound_row( $sound, $origin_map, $settings, $client ),
+				'stitch_source' => null === ( $stitch_map[ (int) ( $row['stitch_of'] ?? 0 ) ] ?? null )
+					? null
+					: array(
+						'id'      => (int) $stitch_map[ (int) $row['stitch_of'] ]['id'],
+						'slug'    => (string) $stitch_map[ (int) $row['stitch_of'] ]['slug'],
+						'creator' => $this->creator_payload( (int) $stitch_map[ (int) $row['stitch_of'] ]['user_id'] ),
+					),
 			);
 		}
 
@@ -1744,23 +2226,38 @@ final class ShortsController {
 			return array();
 		}
 
-		$ids   = array_map( static fn( array $row ): int => (int) $row['id'], $rows );
-		$liked = $repo->liked_comments( $ids, $user_id );
+		$ids      = array_map( static fn( array $row ): int => (int) $row['id'], $rows );
+		$liked    = $repo->liked_comments( $ids, $user_id );
+		$disliked = $repo->disliked_comments( $ids, $user_id );
+
+		// One owner lookup per video, not per comment: the "creator" tag on a
+		// reply is what makes the creator's answers easy to find.
+		$owners = array();
 
 		$out = array();
 		foreach ( $rows as $row ) {
 			$id     = (int) $row['id'];
 			$author = (int) $row['user_id'];
+			$short  = (int) $row['short_id'];
+
+			if ( ! array_key_exists( $short, $owners ) ) {
+				$owners[ $short ] = $repo->short_owner( $short );
+			}
 
 			$out[] = array(
 				'id'          => $id,
-				'short_id'    => (int) $row['short_id'],
+				'short_id'    => $short,
 				'parent_id'   => (int) $row['parent_id'],
 				'body'        => (string) $row['body'],
 				'like_count'  => (int) $row['like_count'],
 				'reply_count' => (int) $row['reply_count'],
 				'liked'       => isset( $liked[ $id ] ),
+				// Private: the app greys the arrow, it never prints a number.
+				'disliked'    => isset( $disliked[ $id ] ),
+				'pinned'      => ! empty( $row['pinned'] ),
+				'creator_liked' => ! empty( $row['creator_liked'] ),
 				'is_mine'     => $user_id > 0 && $user_id === $author,
+				'is_creator'  => $owners[ $short ] > 0 && $author === $owners[ $short ],
 				'created_at'  => (string) $row['created_at'],
 				'author'      => $this->creator_payload( $author ),
 			);
@@ -1778,18 +2275,90 @@ final class ShortsController {
 	 */
 	private function sound_payload( array $sound, ShortsRepository $repo ): array {
 		$origin = (int) $sound['origin_short_id'];
-		$short  = $origin > 0 ? $repo->find( $origin ) : null;
+		$short  = $origin > 0 ? $repo->find( $origin, get_current_user_id() ) : null;
 
 		$settings = StorageSettings::load();
 		$client   = $settings->is_configured() ? new B2Client( $settings ) : null;
 
-		return $this->sound_row(
+		// One sound at a time is where a dark picture is worth replacing:
+		// the page header and the search row. The choice is stored, so the
+		// feed's many sounds per page reuse it without measuring anything.
+		$sound['cover_key'] = $this->sound_cover_key( $sound, $short, $repo, $client );
+
+		$payload = $this->sound_row(
 			$sound,
 			null === $short ? array() : array( $origin => $short ),
 			$settings,
 			$client
 		);
+
+		$payload['can_rename'] = $this->may_rename( $sound );
+
+		return $payload;
 	}
+
+	/**
+	 * The cover a sound is shown with, avoiding black ones.
+	 *
+	 * The origin video's cover first, as before; when that one is (nearly)
+	 * black, the most-liked other videos using the sound are tried in turn.
+	 * Each cover's brightness is remembered for a month, so a page that is
+	 * opened again measures nothing.
+	 *
+	 * @param array<string, mixed>      $sound  Sound row.
+	 * @param array<string, mixed>|null $origin Origin video row.
+	 * @param ShortsRepository          $repo   Repository.
+	 * @param B2Client|null             $client Storage client.
+	 */
+	private function sound_cover_key( array $sound, ?array $origin, ShortsRepository $repo, ?B2Client $client ): string {
+		$stored = (string) ( $sound['cover_key'] ?? '' );
+		if ( '' !== $stored ) {
+			return $stored;
+		}
+
+		$origin_key = null === $origin ? '' : (string) $origin['thumb_key'];
+
+		if ( null === $client || ! ImageBrightness::available() ) {
+			return $origin_key;
+		}
+
+		$candidates = '' === $origin_key ? array() : array( $origin_key );
+		foreach ( $repo->by_sound( (int) $sound['id'], self::COVER_CANDIDATES, 0 ) as $row ) {
+			$key = (string) ( $row['thumb_key'] ?? '' );
+			if ( '' !== $key && ! in_array( $key, $candidates, true ) ) {
+				$candidates[] = $key;
+			}
+		}
+
+		foreach ( array_slice( $candidates, 0, self::COVER_CANDIDATES ) as $key ) {
+			$cache = 'animeh_cover_dark_' . md5( $key );
+			$dark  = get_transient( $cache );
+
+			if ( false === $dark ) {
+				$bytes = $client->get_object( $key );
+				if ( is_wp_error( $bytes ) ) {
+					continue;
+				}
+
+				$dark = ImageBrightness::is_dark( $bytes ) ? 'y' : 'n';
+				set_transient( $cache, $dark, 30 * DAY_IN_SECONDS );
+			}
+
+			if ( 'n' === $dark ) {
+				$repo->set_sound_cover( (int) $sound['id'], $key );
+				return $key;
+			}
+		}
+
+		// Every one of them is dark: the origin's, as before, and the next
+		// visit tries again in case a brighter video has used the sound since.
+		return $origin_key;
+	}
+
+	/**
+	 * How many covers are considered for a sound's picture.
+	 */
+	private const COVER_CANDIDATES = 6;
 
 	/**
 	 * A sound, from rows a caller already has.
@@ -1818,8 +2387,25 @@ final class ShortsController {
 			// A sound has no file of its own — it is the audio of the video it
 			// came from — so the page plays that video's cover and audio.
 			'origin_id' => $origin,
-			'cover_url' => null === $short ? '' : $this->url_for( (string) $short['thumb_key'], $settings, $client ),
+			'cover_url' => $this->url_for( $this->stored_sound_cover( $sound, $short ), $settings, $client ),
+			'is_mine'   => get_current_user_id() > 0 && (int) ( $sound['created_by'] ?? 0 ) === get_current_user_id(),
 		);
+	}
+
+	/**
+	 * A sound's picture without measuring anything: the one chosen earlier,
+	 * else the origin video's cover.
+	 *
+	 * @param array<string, mixed>      $sound Sound row.
+	 * @param array<string, mixed>|null $short Origin video row.
+	 */
+	private function stored_sound_cover( array $sound, ?array $short ): string {
+		$chosen = (string) ( $sound['cover_key'] ?? '' );
+		if ( '' !== $chosen ) {
+			return $chosen;
+		}
+
+		return null === $short ? '' : (string) $short['thumb_key'];
 	}
 
 	/**
@@ -1863,7 +2449,7 @@ final class ShortsController {
 	 */
 	private function react( WP_REST_Request $request, string $action ) {
 		$repo  = new ShortsRepository();
-		$short = $repo->find( (int) $request->get_param( 'id' ) );
+		$short = $repo->find( (int) $request->get_param( 'id' ), get_current_user_id() );
 
 		if ( null === $short ) {
 			return $this->not_found();
@@ -1888,7 +2474,7 @@ final class ShortsController {
 			);
 		}
 
-		$fresh = $repo->find( (int) $short['id'] );
+		$fresh = $repo->find( (int) $short['id'], get_current_user_id() );
 		$items = $this->payloads( array( $fresh ?? $short ), $repo, $user_id );
 
 		return new WP_REST_Response( $items[0] );
@@ -1917,10 +2503,167 @@ final class ShortsController {
 			$repo->unlike_comment( (int) $comment['id'], $user_id );
 		}
 
+		// The creator liking a comment is a badge, not a like: the app shows
+		// it beside the answer the creator thought worth keeping.
+		$owner = $repo->short_owner( (int) $comment['short_id'] );
+		if ( $owner > 0 && $owner === $user_id ) {
+			$repo->mark_creator_like( (int) $comment['id'], $on );
+		}
+
 		$fresh = $repo->comment( (int) $comment['id'] );
 		$items = $this->comment_payloads( array( $fresh ?? $comment ), $repo, $user_id );
 
 		return new WP_REST_Response( $items[0] );
+	}
+
+	/**
+	 * Pin a comment on its video. The video's creator only, one per video.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function pin_comment( WP_REST_Request $request ) {
+		return $this->set_comment_pin( $request, true );
+	}
+
+	/**
+	 * Take the pin off a comment.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function unpin_comment( WP_REST_Request $request ) {
+		return $this->set_comment_pin( $request, false );
+	}
+
+	/**
+	 * Shared body of pin/unpin.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @param bool            $on      Pin or unpin.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	private function set_comment_pin( WP_REST_Request $request, bool $on ) {
+		$repo    = new ShortsRepository();
+		$comment = $repo->comment( (int) $request->get_param( 'id' ) );
+
+		if ( null === $comment ) {
+			return $this->not_found();
+		}
+
+		$user_id = get_current_user_id();
+		$owner   = $repo->short_owner( (int) $comment['short_id'] );
+
+		// The video's creator owns the pinned slot; a comment's author does
+		// not get to put their own reply on top.
+		if ( $owner <= 0 || $owner !== $user_id ) {
+			return $this->forbidden();
+		}
+
+		if ( $on ) {
+			$repo->pin_comment( (int) $comment['id'], (int) $comment['short_id'] );
+		} else {
+			$repo->unpin_comment( (int) $comment['id'] );
+		}
+
+		$fresh = $repo->comment( (int) $comment['id'] );
+		$items = $this->comment_payloads( array( $fresh ?? $comment ), $repo, $user_id );
+
+		return new WP_REST_Response( $items[0] );
+	}
+
+	/**
+	 * Dislike a comment.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function dislike_comment( WP_REST_Request $request ) {
+		return $this->react_dislike( $request, true );
+	}
+
+	/**
+	 * Undo a dislike.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function undislike_comment( WP_REST_Request $request ) {
+		return $this->react_dislike( $request, false );
+	}
+
+	/**
+	 * Shared body of dislike/undislike.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @param bool            $on      Dislike or undo.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	private function react_dislike( WP_REST_Request $request, bool $on ) {
+		$repo    = new ShortsRepository();
+		$comment = $repo->comment( (int) $request->get_param( 'id' ) );
+
+		if ( null === $comment ) {
+			return $this->not_found();
+		}
+
+		$user_id = get_current_user_id();
+		$repo->dislike_comment( (int) $comment['id'], $user_id, $on );
+
+		$fresh = $repo->comment( (int) $comment['id'] );
+		$items = $this->comment_payloads( array( $fresh ?? $comment ), $repo, $user_id );
+
+		return new WP_REST_Response( $items[0] );
+	}
+
+	/**
+	 * Creators to suggest when the friends feed is empty.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response
+	 */
+	public function suggest( WP_REST_Request $request ): WP_REST_Response {
+		$repo  = new ShortsRepository();
+		$q     = (string) $request->get_param( 'q' );
+		$items = array();
+
+		foreach ( $repo->suggest_creators( get_current_user_id(), $q ) as $user_id ) {
+			$items[] = $this->creator_payload( $user_id );
+		}
+
+		return new WP_REST_Response( array( 'items' => $items ) );
+	}
+
+	/**
+	 * Store and announce the `@mentions` in a body.
+	 *
+	 * @param ShortsRepository $repo       Repository.
+	 * @param int              $short_id   Video.
+	 * @param int              $comment_id Comment, or 0 for a caption.
+	 * @param int              $user_id    Author.
+	 * @param string           $text       Body as typed.
+	 */
+	private function notify_mentions( ShortsRepository $repo, int $short_id, int $comment_id, int $user_id, string $text ): void {
+		$targets = $repo->sync_mentions( $short_id, $comment_id, $user_id, $text );
+
+		if ( array() === $targets ) {
+			return;
+		}
+
+		$this->notify(
+			$targets,
+			__( 'Bir gönderide senden bahsetti', 'animeh' ),
+			sprintf(
+				/* translators: %s: display name */
+				__( '%s seni bir gönderide andı.', 'animeh' ),
+				$this->creator_name( $user_id )
+			),
+			array(
+				'type'       => 'mention',
+				'short_id'   => (string) $short_id,
+				'comment_id' => (string) $comment_id,
+			)
+		);
 	}
 
 	/**
@@ -1973,6 +2716,36 @@ final class ShortsController {
 		}
 
 		return null === $client ? '' : $client->presign_get( $key );
+	}
+
+	/**
+	 * Turn a requested publish time into the UTC MySQL form, or an error.
+	 *
+	 * @param string $value ISO 8601 or a MySQL datetime, as sent by the app.
+	 * @return string|WP_Error
+	 */
+	private function parse_publish_at( string $value ) {
+		$timestamp = strtotime( $value );
+
+		if ( false === $timestamp ) {
+			return new WP_Error(
+				'BAD_SCHEDULE',
+				__( 'Zamanlama okunamadı.', 'animeh' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$normalized = Schedule::normalize( $value, time() );
+
+		if ( null === $normalized ) {
+			return new WP_Error(
+				'BAD_SCHEDULE',
+				__( 'Zamanlama 10 dakika ile 30 gün arasında olmalı.', 'animeh' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		return $normalized;
 	}
 
 	/**

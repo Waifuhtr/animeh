@@ -55,7 +55,7 @@ class ShortsRepository @Inject constructor(
     private val contentResolver: ContentResolver,
     private val compressor: ShortsCompressor,
     private val snapshotCache: SnapshotCache,
-) {
+) : ShortDownloadUrls, WatchEventSender {
 
     /**
      * Something was added or taken away.
@@ -93,13 +93,22 @@ class ShortsRepository @Inject constructor(
     suspend fun short(id: Long): AppResult<ShortDto> =
         ApiErrorMapper.call { publicApi.short(id) }
 
+    // SÖZLEŞME BEKLİYOR (B3)
+    suspend fun shortBySlug(slug: String): AppResult<ShortDto> =
+        ApiErrorMapper.call { publicApi.shortBySlug(slug) }
+
+    // SÖZLEŞME BEKLİYOR (A6)
+    suspend fun explore(): AppResult<ShortExploreDto> =
+        ApiErrorMapper.call { publicApi.shortsExplore() }
+
     suspend fun comments(
         shortId: Long,
         parent: Long = 0,
         offset: Int = 0,
         perPage: Int = 20,
+        sort: String = "top",
     ): AppResult<ShortCommentListDto> =
-        ApiErrorMapper.call { publicApi.shortComments(shortId, parent, offset, perPage) }
+        ApiErrorMapper.call { publicApi.shortComments(shortId, parent, offset, perPage, sort) }
 
     suspend fun tagPage(tag: String, offset: Int = 0): AppResult<ShortTagPageDto> =
         ApiErrorMapper.call { publicApi.shortTag(tag, offset) }
@@ -110,11 +119,42 @@ class ShortsRepository @Inject constructor(
     suspend fun soundPage(id: Long, offset: Int = 0): AppResult<ShortSoundPageDto> =
         ApiErrorMapper.call { publicApi.shortSound(id, offset) }
 
+    /** Give a sound of your own a new name. */
+    suspend fun renameSound(id: Long, title: String): AppResult<ShortSoundDto> =
+        ApiErrorMapper.call({ it.sound }) { userApi.renameShortSound(id, RenameSoundRequest(title.trim())) }
+
     suspend fun creatorPage(id: Long, offset: Int = 0): AppResult<ShortCreatorPageDto> =
         ApiErrorMapper.call { publicApi.shortCreator(id, offset) }
 
-    suspend fun search(query: String): AppResult<ShortSearchDto> =
-        ApiErrorMapper.call { publicApi.searchShorts(query) }
+    // SÖZLEŞME BEKLİYOR (A6): type=top|videos|users|sounds|tags + offset
+    suspend fun search(
+        query: String,
+        type: String = SEARCH_TOP,
+        offset: Int = 0,
+    ): AppResult<ShortSearchDto> =
+        ApiErrorMapper.call { publicApi.searchShorts(query, type, offset) }
+
+    // SÖZLEŞME BEKLİYOR (B3)
+    suspend fun userReposts(
+        userId: Long,
+        offset: Int = 0,
+        perPage: Int = GRID_PAGE,
+    ): AppResult<ShortPageDto> =
+        ApiErrorMapper.call { publicApi.userRepostedShorts(userId, offset, perPage) }
+
+    // SÖZLEŞME BEKLİYOR (B4)
+    suspend fun downloadInfo(id: Long): AppResult<ShortDownloadDto> =
+        ApiErrorMapper.call { publicApi.shortDownload(id) }
+
+    // SÖZLEŞME BEKLİYOR (B4): ShortDownloadUrls gerçeklemesi
+    override suspend fun downloadUrl(id: Long): String = fetchDownloadUrl(publicApi, id)
+
+    // SÖZLEŞME BEKLİYOR (C1): WatchEventSender gerçeklemesi
+    suspend fun sendWatchEvents(events: List<WatchSample>): AppResult<Unit> =
+        sendWatchEvents(publicApi, events)
+
+    override suspend fun send(batch: List<WatchSample>): Boolean =
+        postWatchEvents(publicApi, batch)
 
     suspend fun mine(offset: Int = 0): AppResult<List<ShortDto>> =
         ApiErrorMapper.call({ it.items }) { userApi.myShorts(offset) }
@@ -130,10 +170,13 @@ class ShortsRepository @Inject constructor(
     /** The stored bell contents, so it has something to show before the badge count is confirmed. */
     suspend fun cachedNotifications(): ShortNotificationListDto? = snapshotCache.read(NOTIFICATIONS_KEY)
 
-    suspend fun notifications(): AppResult<ShortNotificationListDto> =
-        ApiErrorMapper.call { userApi.myShortNotifications() }
+    // SÖZLEŞME BEKLİYOR (D1): kind=all|likes|comments|mentions|followers
+    suspend fun notifications(kind: String = NOTE_KIND_ALL): AppResult<ShortNotificationListDto> =
+        ApiErrorMapper.call { userApi.myShortNotifications(kind) }
             .also { result ->
-                if (result is AppResult.Success) snapshotCache.write(NOTIFICATIONS_KEY, result.data)
+                if (result is AppResult.Success && kind == NOTE_KIND_ALL) {
+                    snapshotCache.write(NOTIFICATIONS_KEY, result.data)
+                }
             }
 
     /** Opening the bell is what marks it read. */
@@ -151,8 +194,15 @@ class ShortsRepository @Inject constructor(
     suspend fun profile(): AppResult<ShortCreatorDto> =
         ApiErrorMapper.call { userApi.myShortProfile() }
 
-    suspend fun saveProfile(bio: String, link: String): AppResult<ShortCreatorDto> =
-        ApiErrorMapper.call { userApi.saveShortProfile(ShortProfileRequest(bio, link)) }
+    suspend fun saveProfile(
+        bio: String,
+        link: String,
+        likedPublic: Boolean? = null,
+        profileViews: Boolean? = null,
+    ): AppResult<ShortCreatorDto> =
+        ApiErrorMapper.call {
+            userApi.saveShortProfile(ShortProfileRequest(bio, link, likedPublic, profileViews))
+        }
 
     /* ── Reacting ────────────────────────────────────────────────────── */
 
@@ -189,8 +239,79 @@ class ShortsRepository @Inject constructor(
             if (liked) userApi.likeShortComment(id) else userApi.unlikeShortComment(id)
         }
 
+    // SÖZLEŞME BEKLİYOR (B8)
+    suspend fun setCommentPinned(commentId: Long, pinned: Boolean): AppResult<ShortCommentDto> =
+        ApiErrorMapper.call {
+            if (pinned) userApi.pinShortComment(commentId) else userApi.unpinShortComment(commentId)
+        }
+
+    // SÖZLEŞME BEKLİYOR (B8)
+    suspend fun setCommentDisliked(commentId: Long, disliked: Boolean): AppResult<ShortCommentDto> =
+        ApiErrorMapper.call {
+            if (disliked) userApi.dislikeShortComment(commentId) else userApi.undislikeShortComment(commentId)
+        }
+
+    // SÖZLEŞME BEKLİYOR (B8)
+    suspend fun suggestUsers(query: String): AppResult<List<ShortCreatorDto>> =
+        ApiErrorMapper.call({ it.items }) { userApi.suggestShortUsers(query) }
+
+    // SÖZLEŞME BEKLİYOR (B3)
+    suspend fun setReposted(id: Long, reposted: Boolean): AppResult<ShortDto> =
+        ApiErrorMapper.call {
+            if (reposted) userApi.repostShort(id) else userApi.unrepostShort(id)
+        }.also { if (it is AppResult.Success) announceChange() }
+
+    // SÖZLEŞME BEKLİYOR (B5)
+    suspend fun setBlocked(userId: Long, blocked: Boolean): AppResult<Unit> =
+        ApiErrorMapper.call({ Unit }) {
+            if (blocked) userApi.blockShortUser(userId) else userApi.unblockShortUser(userId)
+        }.also { if (it is AppResult.Success) announceChange() }
+
+    // SÖZLEŞME BEKLİYOR (B5)
+    suspend fun blockedUsers(): AppResult<List<ShortCreatorDto>> =
+        ApiErrorMapper.call({ it.items }) { userApi.blockedShortUsers() }
+
+    /**
+     * "İlgilenmiyorum" (C2). No [announceChange]: the feed drops the video
+     * itself, and a change signal would reload the feed under the viewer.
+     */
+    suspend fun notInterested(id: Long): AppResult<Unit> =
+        ApiErrorMapper.call({ Unit }) { userApi.markShortNotInterested(id) }
+
+    // SÖZLEŞME BEKLİYOR (C2)
+    suspend fun keywordFilters(): AppResult<List<ShortKeywordFilterDto>> =
+        ApiErrorMapper.call({ it.items }) { userApi.shortKeywordFilters() }
+
+    // SÖZLEŞME BEKLİYOR (C2)
+    suspend fun addKeywordFilter(keyword: String): AppResult<ShortKeywordFilterDto> =
+        ApiErrorMapper.call { userApi.addShortKeywordFilter(ShortKeywordFilterRequest(keyword.trim())) }
+            .also { if (it is AppResult.Success) announceChange() }
+
+    // SÖZLEŞME BEKLİYOR (C2)
+    suspend fun deleteKeywordFilter(id: Long? = null, keyword: String? = null): AppResult<Unit> =
+        ApiErrorMapper.call({ Unit }) { userApi.deleteShortKeywordFilter(id = id, keyword = keyword) }
+            .also { if (it is AppResult.Success) announceChange() }
+
+    // SÖZLEŞME BEKLİYOR (C2)
+    suspend fun resetFeed(): AppResult<Unit> =
+        ApiErrorMapper.call({ Unit }) { userApi.resetShortFeed() }
+            .also { if (it is AppResult.Success) announceChange() }
+
+    // SÖZLEŞME BEKLİYOR (C3)
+    suspend fun watchHistory(offset: Int = 0, perPage: Int = GRID_PAGE): AppResult<ShortPageDto> =
+        ApiErrorMapper.call { userApi.shortWatchHistory(offset, perPage) }
+
+    // SÖZLEŞME BEKLİYOR (C3)
+    suspend fun clearWatchHistory(): AppResult<Unit> =
+        ApiErrorMapper.call({ Unit }) { userApi.clearShortWatchHistory() }
+            .also { if (it is AppResult.Success) announceChange() }
+
+    suspend fun updateShort(id: Long, request: ShortUpdateRequest): AppResult<ShortDto> =
+        ApiErrorMapper.call { userApi.updateShort(id, request) }
+            .also { if (it is AppResult.Success) announceChange() }
+
     suspend fun updateDescription(id: Long, description: String): AppResult<ShortDto> =
-        ApiErrorMapper.call { userApi.updateShort(id, ShortUpdateRequest(description)) }
+        updateShort(id, ShortUpdateRequest(description = description))
 
     suspend fun delete(id: Long): AppResult<Unit> {
         val result = ApiErrorMapper.call({ Unit }) { userApi.deleteShort(id) }
@@ -254,6 +375,14 @@ class ShortsRepository @Inject constructor(
         adult: Boolean = false,
         trim: ShortTrim? = null,
         fitMode: String = FIT_ORIGINAL,
+        privacy: String = PRIVACY_EVERYONE,
+        allowComments: Boolean = true,
+        allowStitch: Boolean = true,
+        allowDownload: Boolean = true,
+        coverText: String = "",
+        publishAt: String? = null,
+        soundId: Long = 0L,
+        stitchOf: Long = 0L,
         onProgress: (Float) -> Unit = {},
     ): AppResult<ShortDto> = withContext(Dispatchers.IO) {
         // Re-encoded first, when it is worth it. A phone records at ten to
@@ -293,7 +422,23 @@ class ShortsRepository @Inject constructor(
         } ?: facts
 
         try {
-            sendUp(sending, measured, description, soundTitle, adult, fitMode, onProgress)
+            sendUp(
+                uri = sending,
+                facts = measured,
+                description = description,
+                soundTitle = soundTitle,
+                adult = adult,
+                fitMode = fitMode,
+                privacy = privacy,
+                allowComments = allowComments,
+                allowStitch = allowStitch,
+                allowDownload = allowDownload,
+                coverText = coverText,
+                publishAt = publishAt,
+                soundId = soundId,
+                stitchOf = stitchOf,
+                onProgress = onProgress,
+            )
         } finally {
             // The re-encoded copy has done its job either way.
             compressor.discard(shrunk)
@@ -313,6 +458,14 @@ class ShortsRepository @Inject constructor(
         soundTitle: String,
         adult: Boolean,
         fitMode: String,
+        privacy: String,
+        allowComments: Boolean,
+        allowStitch: Boolean,
+        allowDownload: Boolean,
+        coverText: String,
+        publishAt: String?,
+        soundId: Long,
+        stitchOf: Long,
         onProgress: (Float) -> Unit,
     ): AppResult<ShortDto> = withContext(Dispatchers.IO) {
         val begin = ApiErrorMapper.call {
@@ -361,8 +514,16 @@ class ShortsRepository @Inject constructor(
                     height = facts.height,
                     size = facts.sizeBytes,
                     soundTitle = soundTitle,
+                    soundId = soundId,
                     adult = adult,
                     fitMode = fitMode,
+                    privacy = privacy,
+                    allowComments = allowComments,
+                    allowStitch = allowStitch,
+                    allowDownload = allowDownload,
+                    coverText = coverText,
+                    publishAt = publishAt,
+                    stitchOf = stitchOf,
                 )
             )
         }
@@ -521,9 +682,7 @@ class ShortsRepository @Inject constructor(
     }
 
     private fun frameJpeg(uri: Uri): ByteArray? = withRetriever(uri) { retriever ->
-        val frame = retriever.getFrameAtTime(COVER_FRAME_US)
-            ?: retriever.getFrameAtTime(0)
-            ?: return@withRetriever null
+        val frame = pickCoverFrame(retriever) ?: return@withRetriever null
 
         // A frame straight off a 1080p recording is a quarter of a megabyte of
         // JPEG, and it is shown on a grid three to a row. Capped at the same
@@ -540,6 +699,49 @@ class ShortsRepository @Inject constructor(
             if (cover !== frame) cover.recycle()
             frame.recycle()
         }
+    }
+
+    /**
+     * The first frame worth showing.
+     *
+     * One second in was not enough: a video that fades in, or a 10-bit HEVC
+     * recording whose frames some phones' decoders hand back black, still
+     * gave a black cover — and that cover is also the sound's picture, so the
+     * sound page and the spinning disc showed a black square. Several moments
+     * are tried in turn and the first that is not (nearly) black wins; if all
+     * of them are, the brightest one does.
+     */
+    private fun pickCoverFrame(retriever: android.media.MediaMetadataRetriever): Bitmap? {
+        val durationUs = (retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+            ?.toLongOrNull() ?: 0L) * 1000L
+
+        val moments = CoverFrames.momentsUs(durationUs)
+
+        var best: Bitmap? = null
+        var bestLuma = -1f
+
+        for (at in moments) {
+            val frame = runCatching {
+                retriever.getFrameAtTime(at, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            }.getOrNull() ?: continue
+
+            val luma = CoverFrames.meanLuma(frame)
+
+            if (luma >= CoverFrames.DARK_LUMA) {
+                if (best !== frame) best?.recycle()
+                return frame
+            }
+
+            if (luma > bestLuma) {
+                best?.recycle()
+                best = frame
+                bestLuma = luma
+            } else {
+                frame.recycle()
+            }
+        }
+
+        return best
     }
 
     /** [source] scaled so neither edge passes [shortEdge], or itself if it already fits. */
@@ -670,6 +872,19 @@ class ShortsRepository @Inject constructor(
     companion object {
         const val TAB_FOR_YOU = "foryou"
         const val TAB_FOLLOWING = "following"
+        // SÖZLEŞME BEKLİYOR (C3)
+        const val TAB_FRIENDS = "friends"
+
+        const val PRIVACY_EVERYONE = "everyone"
+        const val PRIVACY_FRIENDS = "friends"
+        const val PRIVACY_SELF = "self"
+
+        // SÖZLEŞME BEKLİYOR (A6)
+        const val SEARCH_TOP = "top"
+        const val SEARCH_VIDEOS = "videos"
+        const val SEARCH_USERS = "users"
+        const val SEARCH_SOUNDS = "sounds"
+        const val SEARCH_TAGS = "tags"
 
         private const val NOTIFICATIONS_KEY = "tok:notifications"
 
@@ -689,6 +904,58 @@ class ShortsRepository @Inject constructor(
         const val NOTE_FOLLOW = "follow"
         const val NOTE_LIKE = "like"
         const val NOTE_COMMENT = "comment"
+        // SÖZLEŞME BEKLİYOR (D1)
+        const val NOTE_MENTION = "mention"
+        const val NOTE_REPOST = "repost"
+        const val NOTE_COMMENT_REPLY = "comment_reply"
+        const val NOTE_COMMENT_LIKE = "comment_like"
+        const val NOTE_PIN = "pin"
+        const val NOTE_SCHEDULED_LIVE = "scheduled_live"
+
+        // SÖZLEŞME BEKLİYOR (D1): bildirim filtresi
+        const val NOTE_KIND_ALL = "all"
+        const val NOTE_KIND_LIKES = "likes"
+        const val NOTE_KIND_COMMENTS = "comments"
+        const val NOTE_KIND_MENTIONS = "mentions"
+        const val NOTE_KIND_FOLLOWERS = "followers"
+
+        internal suspend fun fetchDownloadUrl(publicApi: PublicApi, id: Long): String {
+            return when (val result = ApiErrorMapper.call { publicApi.shortDownload(id) }) {
+                is AppResult.Success -> result.data.url.takeIf { it.isNotBlank() }
+                    ?: throw IOException("İndirme bağlantısı boş döndü")
+                is AppResult.Failure -> throw IOException(result.error.toDownloadMessage())
+            }
+        }
+
+        internal suspend fun sendWatchEvents(
+            publicApi: PublicApi,
+            events: List<WatchSample>,
+        ): AppResult<Unit> {
+            if (events.isEmpty()) return AppResult.Success(Unit)
+            val body = ShortWatchEventsRequest(
+                events = events.map { sample ->
+                    ShortWatchEventItemRequest(
+                        shortId = sample.shortId,
+                        watchedMs = sample.watchedMs,
+                        durationMs = sample.durationMs,
+                        loops = sample.loops,
+                    )
+                },
+            )
+            return ApiErrorMapper.call({ Unit }) { publicApi.sendShortEvents(body) }
+        }
+
+        internal suspend fun postWatchEvents(
+            publicApi: PublicApi,
+            batch: List<WatchSample>,
+        ): Boolean = sendWatchEvents(publicApi, batch) is AppResult.Success
+
+        private fun AppError.toDownloadMessage(): String = when (this) {
+            is AppError.Forbidden -> technical ?: "DOWNLOAD_OFF"
+            is AppError.Message -> "$code: $text"
+            is AppError.NotFound -> technical ?: "NOT_FOUND"
+            else -> technical ?: javaClass.simpleName
+        }
 
         /** How many videos one feed request brings back. */
         const val FEED_PAGE = 10
@@ -724,7 +991,6 @@ class ShortsRepository @Inject constructor(
         /** Tries per part. The second one is for a dropped connection. */
         private const val PART_ATTEMPTS = 2
 
-        private const val COVER_FRAME_US = 1_000_000L
         private const val COVER_QUALITY = 82
 
         /**

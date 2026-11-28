@@ -69,6 +69,58 @@ object Routes {
     const val SHORTS_SEARCH = "shorts/search"
     const val SHORTS_NOTIFICATIONS = "shorts/notifications"
     const val SHORTS_PROFILE = "shorts/profile"
+    const val SHORTS_EXPLORE = "shorts/explore"
+
+    /** Upload with a video the studio already produced. */
+    private const val SHORTS_UPLOAD_WITH_BASE = "shorts/upload-with"
+    const val SHORTS_UPLOAD_WITH = "$SHORTS_UPLOAD_WITH_BASE?uri={uri}&sound={sound}&stitch={stitch}"
+    fun shortsUploadWith(uri: String, soundId: Long = 0L, stitchOf: Long = 0L) =
+        "$SHORTS_UPLOAD_WITH_BASE?uri=" + Uri.encode(uri) + "&sound=$soundId&stitch=$stitchOf"
+
+    /** The studio: camera → editor → upload. */
+    private const val TOK_CAMERA_BASE = "shorts/camera"
+    const val TOK_CAMERA_ROUTE = "$TOK_CAMERA_BASE?sound={sound}"
+    const val TOK_CAMERA = TOK_CAMERA_BASE
+    fun tokCamera(soundId: Long) = "$TOK_CAMERA_BASE?sound=$soundId"
+
+    private const val TOK_EDITOR_BASE = "shorts/editor"
+    const val TOK_EDITOR = "$TOK_EDITOR_BASE?uri={uri}&draft={draft}&sound={sound}&stitch={stitch}"
+    fun tokEditor(uri: String, draftId: Long = 0L, soundId: Long = 0L, stitchOf: Long = 0L) =
+        "$TOK_EDITOR_BASE?uri=" + Uri.encode(uri) + "&draft=$draftId&sound=$soundId&stitch=$stitchOf"
+
+    private const val TOK_STITCH_BASE = "shorts/stitch"
+    const val TOK_STITCH = "$TOK_STITCH_BASE/{sourceId}"
+    fun tokStitch(sourceId: Long) = "$TOK_STITCH_BASE/$sourceId"
+
+    /** One video by slug (a /tok/ link), with nothing else around it. */
+    private const val SHORTS_SINGLE_BASE = "shorts/v"
+    const val SHORTS_SINGLE = "$SHORTS_SINGLE_BASE/{slug}"
+    fun shortsSingle(slug: String) = "$SHORTS_SINGLE_BASE/" + Uri.encode(slug)
+
+    /** A grid's videos as a feed; the list itself travels in TokFeedHandoff. */
+    const val SHORTS_LIST = "shorts/list?mode={mode}"
+    const val SHORTS_LIST_OPEN = "shorts/list?mode=list"
+
+    /** One video by id (a notification, a tag or sound grid). */
+    private const val SHORTS_BY_ID_BASE = "shorts/i"
+    const val SHORTS_BY_ID = "$SHORTS_BY_ID_BASE/{shortId}"
+    fun shortsById(id: Long) = "$SHORTS_BY_ID_BASE/$id"
+
+    private const val TOK_COLLECTION_BASE = "shorts/collection"
+    const val TOK_COLLECTION = "$TOK_COLLECTION_BASE/{collectionId}"
+    fun tokCollection(id: Long) = "$TOK_COLLECTION_BASE/$id"
+
+    private const val TOK_PLAYLIST_BASE = "shorts/playlist"
+    const val TOK_PLAYLIST = "$TOK_PLAYLIST_BASE/{playlistId}"
+    fun tokPlaylist(id: Long) = "$TOK_PLAYLIST_BASE/$id"
+
+    const val TOK_HISTORY = "shorts/history"
+    const val TOK_SETTINGS = "shorts/settings"
+    const val TOK_BLOCKED = "shorts/blocked"
+    const val TOK_KEYWORDS = "shorts/keywords"
+
+    const val TOK_DRAFTS = "shorts/drafts"
+    const val TOK_SCREEN_TIME = "shorts/screen-time"
 
     private const val SHORTS_TAG_BASE = "shorts/tag"
     const val SHORTS_TAG = "$SHORTS_TAG_BASE/{tag}"

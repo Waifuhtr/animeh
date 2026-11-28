@@ -27,6 +27,8 @@ use Animeh\Storage\ModerationRepository;
 use Animeh\Storage\Notifier;
 use Animeh\Storage\ReviewRepository;
 use Animeh\Storage\StorageSettings;
+use Animeh\Storage\SubtitleFonts;
+use Animeh\Storage\B2Client;
 use Animeh\Storage\TenraiClient;
 use Animeh\Storage\TmdbClient;
 use Animeh\Storage\UserDataRepository;
@@ -970,11 +972,70 @@ final class AdminController {
 		}
 
 		$stored = $repo->source( $saved );
+		$body   = array( 'source' => null === $stored ? null : self::admin_source_payload( $stored ) );
 
-		return new WP_REST_Response(
-			array( 'source' => null === $stored ? null : self::admin_source_payload( $stored ) ),
-			0 === $id ? 201 : 200
-		);
+		// A subtitle's fonts are gathered the moment it is added, not the
+		// first time somebody plays the episode and finds them missing.
+		if ( 'subtitle' === $data['kind'] ) {
+			$fonts = self::subtitle_fonts( $data );
+			if ( null !== $fonts ) {
+				$body['fonts'] = $fonts;
+			}
+		}
+
+		return new WP_REST_Response( $body, 0 === $id ? 201 : 200 );
+	}
+
+	/**
+	 * Read a subtitle and gather the fonts it needs.
+	 *
+	 * Never fails the save: the source is already stored, and a font that
+	 * could not be fetched is only a line on the missing list.
+	 *
+	 * @param array<string, mixed> $data Saved source.
+	 * @return array<string, mixed>|null The font report, or null when the
+	 *   subtitle could not be read or is not ASS/SSA.
+	 */
+	private static function subtitle_fonts( array $data ): ?array {
+		$key = (string) $data['storage_key'];
+		$url = (string) $data['external_url'];
+		$ext = strtolower( pathinfo( (string) ( parse_url( '' !== $key ? $key : $url, PHP_URL_PATH ) ?: '' ), PATHINFO_EXTENSION ) );
+
+		if ( ! in_array( $ext, array( 'ass', 'ssa' ), true ) && ! str_contains( strtolower( (string) $data['mime'] ), 'ssa' ) && ! str_contains( strtolower( (string) $data['mime'] ), 'ass' ) ) {
+			return null;
+		}
+
+		$content = '';
+		if ( '' !== $key ) {
+			$settings = StorageSettings::load();
+			if ( ! $settings->is_configured() ) {
+				return null;
+			}
+			$object = ( new B2Client( $settings ) )->get_object( $key );
+			if ( is_wp_error( $object ) ) {
+				return null;
+			}
+			$content = $object;
+		} else {
+			$response = wp_safe_remote_get(
+				$url,
+				array(
+					'timeout'             => 15,
+					'redirection'         => 0,
+					'limit_response_size' => SubtitleFonts::MAX_SCRIPT_BYTES,
+				)
+			);
+			if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+				return null;
+			}
+			$content = (string) wp_remote_retrieve_body( $response );
+		}
+
+		if ( '' === $content || strlen( $content ) > SubtitleFonts::MAX_SCRIPT_BYTES ) {
+			return null;
+		}
+
+		return SubtitleFonts::process( $content, get_current_user_id() );
 	}
 
 	/**

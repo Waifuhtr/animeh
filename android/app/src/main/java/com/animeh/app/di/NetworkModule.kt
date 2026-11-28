@@ -187,6 +187,16 @@ object NetworkModule {
         authenticator: TokenAuthenticator,
     ): OkHttpClient = base.newBuilder()
         .addInterceptor(authInterceptor)
+        // A write that succeeded tells every open list it is out of date.
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val response = chain.proceed(request)
+            if (response.isSuccessful) {
+                com.animeh.app.core.DataChanges.kindFor(request.method, request.url.encodedPath)
+                    ?.let(com.animeh.app.core.DataChanges::notify)
+            }
+            response
+        }
         // Copying and importing answer once for a whole batch of downloads and
         // uploads; thirty seconds is the right patience for a catalogue page
         // and the wrong one for those.

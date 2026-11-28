@@ -22,7 +22,7 @@ object DatabaseModule {
             // Every table is a cache of server state; a schema change is not
             // worth a migration nobody can test against real user data.
             // No-arg: the `dropAllTables` overload landed after Room 2.6.1.
-            .addMigrations(AnimehDatabase.MIGRATION_3_4)
+            .addMigrations(*AnimehDatabase.ALL_MIGRATIONS)
             .fallbackToDestructiveMigration()
             .build()
 
@@ -32,4 +32,6 @@ object DatabaseModule {
     @Provides fun libraryDao(db: AnimehDatabase): LibraryDao = db.libraryDao()
     @Provides fun fontDao(db: AnimehDatabase): FontDao = db.fontDao()
     @Provides fun snapshotDao(db: AnimehDatabase): SnapshotDao = db.snapshotDao()
+    @Provides fun tokWatchEventDao(db: AnimehDatabase): TokWatchEventDao = db.tokWatchEventDao()
+    @Provides fun tokDraftDao(db: AnimehDatabase): TokDraftDao = db.tokDraftDao()
 }

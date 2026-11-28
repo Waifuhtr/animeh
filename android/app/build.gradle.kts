@@ -29,8 +29,8 @@ android {
         applicationId = "com.animeh.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.6.9"
+        versionCode = 13
+        versionName = "0.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -61,12 +61,15 @@ android {
         // Kotlin build script `java` already means Gradle's own java
         // extension, so the fully qualified name resolves to the wrong thing
         // and the script does not compile.
-        manifestPlaceholders["roomLinkHost"] = setting(
+        val linkHost = setting(
             "ANIMEH_LINK_HOST",
             runCatching {
                 URI(setting("ANIMEH_API_BASE", "https://oyunceviri.riaslink.fun/wp-json/animeh/v1/")).host
             }.getOrNull() ?: "oyunceviri.riaslink.fun",
         )
+        manifestPlaceholders["roomLinkHost"] = linkHost
+        // The same host, for building and reading AnimehTok's /tok/ links.
+        buildConfigField("String", "LINK_HOST", "\"$linkHost\"")
     }
 
     signingConfigs {
@@ -216,6 +219,13 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.media3.session)
     implementation(libs.media3.common)
+
+    // AnimehTok in-app camera (plan E1).
+    implementation(libs.camerax.core)
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.video)
+    implementation(libs.camerax.view)
 
     // Importing a novel from a PDF: its words and its pictures, on the
     // phone, so the result can be read and corrected before it is sent.

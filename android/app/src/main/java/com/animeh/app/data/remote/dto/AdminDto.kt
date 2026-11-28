@@ -296,6 +296,28 @@ data class AdminFontDto(
     val url: String = "",
 )
 
+/** What the server did about a subtitle's fonts the moment it was added. */
+@Serializable
+data class SubtitleFontReportDto(
+    val families: List<String> = emptyList(),
+    val present: List<String> = emptyList(),
+    val embedded: List<String> = emptyList(),
+    val fetched: List<String> = emptyList(),
+    val missing: List<String> = emptyList(),
+)
+
+/** Reply to attaching a source; `fonts` only for an ASS/SSA subtitle. */
+@Serializable
+data class AdminSourceSavedDto(val fonts: SubtitleFontReportDto? = null)
+
+/** Reply to searching the font archives for every missing family. */
+@Serializable
+data class FontFetchResultDto(
+    val fetched: List<String> = emptyList(),
+    val missing: List<String> = emptyList(),
+    val failed: List<String> = emptyList(),
+)
+
 @Serializable
 data class AdminFontListDto(
     val fonts: List<AdminFontDto> = emptyList(),

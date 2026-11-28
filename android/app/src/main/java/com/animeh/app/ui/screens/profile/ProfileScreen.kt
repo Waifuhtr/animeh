@@ -50,6 +50,9 @@ fun ProfileScreen(
     onEditTokProfile: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
+    // Watched minutes and ranks move with every episode.
+    com.animeh.app.ui.components.OnResumed(viewModel::refresh)
+
     val user = authState.user
 
     if (user == null) {

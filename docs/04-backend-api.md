@@ -88,6 +88,40 @@ listesi yerine tek bir tam sayı tutuyor.
 `X-Forwarded-For` **kullanılmıyor**. O başlığı istemci gönderir; ona güvenmek
 saldırgana her istekte yeni bir kimlik verir ve sınırı tamamen etkisizleştirir.
 
+### E-posta doğrulaması (eklenti 0.6.9)
+
+Uygulamadan açılan hesap, e-postasına gelen 6 haneli kodu girene kadar giriş
+yapamaz. Akış:
+
+1. `POST /auth/register` doğrulama açıksa token **vermez**; `201` ile
+   `{verification_required, login, email (maskeli), sent, retry_after}` döner.
+2. `POST /auth/login` şifre doğruysa ama hesap doğrulanmamışsa `403
+   EMAIL_UNVERIFIED` (`data.login`, `data.email`, `data.retry_after`) döner ve
+   geçerli kod yoksa yenisini gönderir.
+3. `POST /auth/verify-email {login, code, device}` doğruysa oturum (token
+   çifti) döner. Hatalar: `CODE_INVALID` (kalan hak mesajda), `CODE_EXPIRED`,
+   `CODE_LOCKED`, `ALREADY_VERIFIED`.
+4. `POST /auth/verify-email/resend {login}`: 60 sn bekleme, saatte en çok 5.
+
+Kurallar `Support/EmailCode` (saf, testli), durum `Storage/EmailVerification`
+(user meta: `animeh_email_verified` "0"/"1", `animeh_email_unverified_signup`,
+`animeh_email_code` = kodun HMAC'i, süre, deneme sayısı, gönderim zamanları).
+Meta'sı olmayan (eski) hesaplar doğrulanmış sayılır; yönetici ve moderatörler
+hep muaf. Profilde e-posta değişince hesap yeniden "doğrulanmamış" olur (ama
+silinmez); token'lı istekler `Auth::block_banned_users` içinde `/auth/`
+dışındaki rotalarda `EMAIL_UNVERIFIED` ile reddedilir. Günlük temizlik
+(`Plugin::cleanup` → `EmailVerification::sweep`) kayıttan 7 gün sonra hâlâ
+doğrulanmamış hesapları siler (`animeh_unverified_grace_days` filtresi).
+Başarılı şifre sıfırlama da doğrulama sayılır.
+
+**Gönderim:** canlı sunucuda PHP `mail()` `disable_functions` içinde; bu
+yüzden `Storage/Mailer` PHPMailer hâlâ varsayılan taşıyıcıdaysa onu
+`localhost:25`'e (kimlik doğrulamasız, sunucunun Exim'i) çevirir. Gönderen
+varsayılanı `noreply@<site alanı>` (cPanel'de `noreply@oyunceviri.riaslink.fun`
+→ `rias@riaslink.fun` yönlendirmesi var). Alt alanın SPF kaydına
+`include:relay.mailbaby.net` eklendi. Ayarlar > Entegrasyonlar'da aç/kapa,
+gönderen adres, "kendime test e-postası gönder".
+
 ### Kullanıcı sayımı sızdırmama
 
 - Yanlış şifre ve olmayan kullanıcı **aynı mesajı** döndürüyor.
@@ -105,7 +139,9 @@ Namespace `animeh/v1`. **Her rotada gerçek bir `permission_callback`.**
 
 | | |
 | --- | --- |
-| `POST /auth/register` | kayıt (site kaydı açıksa) |
+| `POST /auth/register` | kayıt (site kaydı açıksa); doğrulama açıksa token yerine kod gönderir |
+| `POST /auth/verify-email` | e-posta kodu → oturum |
+| `POST /auth/verify-email/resend` | yeni kod |
 | `POST /auth/login` | giriş |
 | `POST /auth/refresh` | token yenileme |
 | `POST /auth/password/forgot` | şifre sıfırlama |
@@ -151,6 +187,81 @@ kataloğdur. Hesap gerektiren şey **oynatma**.
 | `GET /admin/works/{id}` | tek eser — düzenleme formunun doldurduğu yer |
 | `GET/POST/DELETE /admin/announcements` | duyurular |
 | `GET/DELETE /admin/logs` | sistem logları |
+
+### AnimehTok (0.7.0) — yeni ve değişen uçlar
+
+Yeni kontrolörler (`ShortsSocialController`, `ShortsLibraryController`,
+`ShortsReportsController`, `ShortsFeedController`) ve genişletilen
+`ShortsController` uçları. Şemalar: `ShortsSchema` v4 (20 tablo) ve
+`ShortsFeedSchema` v1 (`watch`, `tag_affinity`, `not_interested`,
+`keyword_filters`). Bildirimler `NotificationQueue` (`animeh_notify_drain`)
+üzerinden, planlı yayın bildirimleri 10 dakikalık `animeh_tok_publish_due`
+cron'uyla gönderilir; ayrıntı [`docs/10-animehtok.md`](10-animehtok.md).
+
+**Açık (giriş gerektirmez; gizlilik izleyiciye göre süzülür):**
+
+| | |
+| --- | --- |
+| `GET /shorts/feed?tab=foryou\|following\|friends` | akış (`foryou` girişli izleyende `ShortsFeedRanker` + 10 dk transient; `friends` karşılıklı takip, boşsa `suggestions`) |
+| `GET /shorts/explore` | Keşfet ızgarası (10 dk transient) |
+| `GET /shorts/by-slug/{slug}` | derin bağlantı çözümleme (gizli ve olmayan aynı 404) |
+| `GET /shorts/{id}/download` | 10 dk imzalı indirme URL'i (`allow_download` denetimli) |
+| `GET /shorts/{id}/comments?sort=top\|new&parent=` | sıralı yorumlar (`pinned`, `creator_liked`, `disliked`, `comments_enabled`) |
+| `GET /shorts/search?q=&type=top\|videos\|tags\|sounds\|creators&offset=` | sekmeli arama |
+| `GET /shorts/users/{id}/videos?visibility=all\|private` | sabitlenmişler önce profil videoları (`private` yalnız sahip) |
+| `GET /shorts/users/{id}/reposts`, `.../liked`, `.../collections`, `.../playlists` | profil sekmeleri (`liked` varsayılan gizli) |
+| `GET /shorts/collections/{id}`, `GET /shorts/playlists/{id}` | koleksiyon ve sıralı oynatma listesi içeriği |
+| `POST /shorts/events` | toplu izleme olayları (≤ 50; oturumsuzda yalnız `view_count`) |
+
+**Oturum gerektirenler:**
+
+| | |
+| --- | --- |
+| `POST /shorts/uploads/complete` | yeni alanlar: `privacy`, `allow_comments`, `allow_stitch`, `allow_download`, `sound_id`, `stitch_of`, `publish_at`, `cover_text` |
+| `POST/DELETE /shorts/{id}/repost` | yeniden paylaşım |
+| `POST/DELETE /shorts/{id}/pin` | profilde sabitleme (en çok 3) |
+| `POST /shorts/{id}/not-interested` | İlgilenmiyorum (akış transient'ini siler) |
+| `POST /shorts/{id}/report`, `POST /shorts/comments/{id}/report` | şikâyet (hedef başına tek kayıt) |
+| `POST/DELETE /shorts/comments/{id}/pin` | yorum sabitleme (yalnız video sahibi, video başına 1) |
+| `POST/DELETE /shorts/comments/{id}/dislike` | özel beğenmeme (sayı dönmez, `top` sırasını düşürür) |
+| `POST/DELETE /shorts/users/{id}/block`, `GET /me/shorts/blocked` | iki yönlü engelleme (iki yönlü takibi siler) |
+| `GET /shorts/users/suggest?q=` | `@bahsetme` ve arkadaş önerileri (≤ 8) |
+| `POST /shorts/users/{id}/view-profile`, `GET /me/shorts/profile-views` | karşılıklı profil görüntüleme kaydı ve listesi |
+| `GET/POST /me/shorts/profile` | yeni bayraklar: `liked_public`, `profile_views` |
+| `GET /me/shorts/notifications?kind=all\|likes\|comments\|mentions\|followers` | filtreli gelen kutusu |
+| `GET/POST /me/shorts/collections`, `PUT/DELETE .../collections/{id}`, `POST/DELETE .../items/{short}` | koleksiyonlar (`?short_id=` ile `contains` bayrağı) |
+| `GET/POST /me/shorts/playlists`, `POST .../items`, `DELETE .../items/{short}` | oynatma listeleri (yalnız kendi videoların) |
+| `GET/POST/DELETE /me/shorts/keyword-filters`, `POST /me/shorts/feed/reset` | anahtar kelime filtresi (≤ 50) ve kişiselleştirme sıfırlama |
+| `GET/DELETE /me/shorts/history` | izleme geçmişi (180 günde budanır) |
+
+**Yönetim (`Permissions::require_moderate`):**
+
+| | |
+| --- | --- |
+| `GET /admin/shorts/reports?status=open\|dismissed\|removed\|all` | şikâyet kuyruğu (video/yorum `target` önizlemesiyle) |
+| `POST /admin/shorts/reports/{id}/resolve` | çözümleme (`action: dismiss\|remove`) |
+
+### AnimehTok hata kodları
+
+| Kod | HTTP | Anlam |
+| --- | --- | --- |
+| `BAD_SCHEDULE` | 400 | `publish_at` geçersiz veya 10 dk – 30 gün penceresi dışında |
+| `SOUND_OFF` | 403 | Yeniden kullanılmak istenen sesin kaynak videosu gizli/engelli |
+| `STITCH_OFF` | 403 | Stitch kaynağı bulunamadı veya `allow_stitch = 0` |
+| `animeh_comments_off` | 403 | Videoda yorumlar kapalı (`allow_comments = 0`) |
+| `animeh_download_off` | 403 | Videoda indirme kapalı (`allow_download = 0`) |
+| `BLOCKED` | 403 | İki kullanıcı arasında engelleme var |
+| `PIN_LIMIT` | 409 | Profilde en fazla 3 video sabitlenebilir |
+| `LIKED_PRIVATE` | 403 | Kullanıcının beğenilenler sekmesi gizli |
+| `PROFILE_VIEWS_OFF` | 403 | Profil görüntüleme geçmişi kapalı |
+| `NOT_YOUR_VIDEO` | 403 | Oynatma listesine yalnızca kendi videoların eklenebilir |
+| `BAD_REASON` / `BAD_ACTION` | 400 | Geçersiz şikâyet nedeni veya çözümleme eylemi |
+| `BAD_EVENTS` / `TOO_MANY_EVENTS` | 400 | Geçersiz olay listesi veya tek istekte > 50 olay |
+| `KEYWORD_REQUIRED` / `KEYWORD_TOO_LONG` / `KEYWORD_LIMIT` | 400 / 409 | Anahtar kelime boş, > 40 karakter veya > 50 kayıt |
+| `NAME_REQUIRED` / `NAME_TOO_LONG` | 400 | Koleksiyon/oynatma listesi adı boş veya > 40 karakter |
+| `animeh_block_self` | 400 | Kullanıcı kendini engelleyemez |
+| `animeh_not_found` / `NOT_FOUND` | 404 | Video, yorum veya kayıt yok ya da izleyiciye gizli |
+| `animeh_storage_unconfigured` | 503 | İndirme/yükleme için depolama ayarlı değil |
 
 ---
 

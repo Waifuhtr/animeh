@@ -125,21 +125,26 @@ Kapak karesi kesilmiş dosyadan alınıyor, orijinalden değil.
 
 ## 4. Özellikler
 
-Kaydırmalı akış, iki sekme: **Senİn İçin** ve **Takip**.
+Tok modu kendi kabuğuyla (`TokShell`) açılır; alt çubuk **Ana sayfa · Arkadaşlar · Oluştur (+) · Gelen kutusu · Profil** sekmelerini taşır ve video akışlarında ekran süresi kapısı (`TokScreenTimeGate`) devrededir. Akış üç sekmeli: **Senin İçin** (`foryou`), **Takip** (`following`) ve **Arkadaşlar** (`friends` — karşılıklı takip; liste boşsa önerilen yaratıcılar `suggestions` ile döner).
 
 | | |
 | --- | --- |
-| Beğeni | Ekranda anında, sunucuya sonra. Reddedilirse geri alınıyor. |
-| Yorum | Tek seviye yanıt, yorum beğenisi, kendi yorumunu silme |
-| Kaydetme | Kendi rafın — beğeniden ayrı, herkese açık değil |
-| Takip | **Tek yönlü**, onaysız. Uygulamanın karşılıklı arkadaşlığından ayrı bir tablo. |
-| Ses | Her videonun bir sesi var; ses sayfası o sesi kullanan her videoyu listeliyor |
-| Etiket | Açıklamadaki `#etiket`'ler ayrıştırılıp indeksleniyor; etiket sayfası ve öne çıkan etiketler |
-| Arama | Video, kişi, etiket ve ses — tek istekte |
-| Görüntülenme | Kişi başına bir kez sayılıyor |
-| Moderasyon | Yönetim panelinde her video, yayınlanmamışlar dahil; silmek satırı, videoyu ve kapağı birlikte kaldırıyor |
+| Beğeni | Ekranda anında, sunucuya sonra; reddedilirse geri alınır. |
+| Yorum | Tek seviye yanıt, sıralama (`top`/`new`), sabitleme (yalnız video sahibi, video başına 1), yaratıcı beğenisi (`creator_liked`), özel beğenmeme (sayı gösterilmez, `top` sıralamasında düşürür), şikâyet, `@bahsetme` önerisi (`/shorts/users/suggest`), video başına yorum kapatma (`allow_comments = 0` → `403 animeh_comments_off`). |
+| Uzun basma menüsü | Videonun ortasına uzun basınca video durur ve alt yaprak açılır: favori (kaydet), videoyu cihaza kaydet (filigransız indirme), repost, Stitch, koleksiyona ekle, bağlantı kopyala; altta oynatma hızı (`0.5x/1x/1.5x/2x`), temiz ekran, otomatik kaydırma, veri tasarrufu, İlgilenmiyorum, Şikâyet et (kendi videosunda Sil). |
+| Hareketler | Kenarda basılı tutunca `2x` hız (bırakınca önceki hıza döner), sola kaydırınca yaratıcı profili, ilerleme çubuğunda sürükleme (`TokGestureArbiter`). |
+| İzleme olayları | Room `tok_watch_events` kuyruğu → `POST /shorts/events`; 20 olayda veya arka plana geçince toplu gönderilir (en çok 50/istek, çevrimdışı tavan 1000). |
+| Kütüphane ve profil | Favori koleksiyonları (`GET /me/shorts/collections?short_id=` ile `contains` bayrağı, gizli/herkese açık), sıralı oynatma listeleri (yalnız kendi videoların), en çok 3 sabitlenmiş video (`409 PIN_LIMIT`), beğenilenler sekmesi (`liked_public` / `animeh_tok_liked_public`, varsayılan gizli), karşılıklı profil görüntülemeleri (`profile_views` / `animeh_tok_profile_views`), izleme geçmişi. |
+| Gizlilik ve güvenlik | Video başına `everyone` / `friends` (karşılıklı takip) / `self`; yorum/Stitch/indirme izin anahtarları; iki yönlü engelleme (`BLOCKED`); video/yorum şikâyeti ve yönetim panelinde hedef önizlemeli **Şikâyetler** sekmesi. |
+| Oluşturma ve yayın | Uygulama içi çoklu klip kamera, metin/çıkartma/filtre/kapak düzenleyici, cihaz içi taslaklar (Room `tok_drafts`), planlı yayın (`publish_at` + 10 dk WP-Cron `animeh_tok_publish_due`), ses yeniden kullanımı (`sound_id`), Stitch (`stitch_of`). |
+| Takip | **Tek yönlü**, onaysız. Karşılıklı takip `friends` gizliliğini ve Arkadaşlar akışını açar. |
+| Ses | Her videonun bir sesi var; ses sayfasından "Bu sesi kullan" ile yeni video çekilebilir. |
+| Etiket | Açıklamadaki `#etiket`'ler ayrıştırılıp indeksleniyor; Keşfet ızgarası, etiket sayfası ve öne çıkan etiketler. |
+| Arama | `type=top|videos|tags|sounds|creators` sekmeleri ve yerel arama geçmişi. |
+| Derin bağlantı | `https://<alan>/tok/<slug>` ve `animeh://tok/<slug>` + WordPress'e uğramayan statik `tok-ghost` sayfası. |
+| Moderasyon | Yönetim panelinde **Videolar** ve **Şikâyetler** sekmeleri (`AdminShortsScreen`); silme zinciri tüm ilişkili satırları temizler. |
 
-**Olmayanlar** (istenmedi): indirme, paylaşma, video düzenleme, filtre, düet.
+**Kapsam dışı bırakılanlar** (Düet, DM, paylaşım yaprağı, filigran, CANLI vb.) ve nedenleri **§15**'te.
 
 ### Ses neden kendi dosyası değil
 
@@ -172,6 +177,14 @@ tekrar basınca bir sayfa açılıyor:
 
 Altıncı bir sekme olsaydı, hiç istemeyen birinin de her açılışta karşısında
 olurdu. Profildeki AnimehTok kartından da açılıyor.
+
+Tok moduna girilince `TokShell` devreye girer: siyah (diğer sekmelerde `#121212`)
+alt çubukta **Ana sayfa · Arkadaşlar · Oluştur (+) · Gelen kutusu · Profil**
+yer alır; ortadaki `+` sekme değiştirmez, kamerayı açar. Ana sayfa akışında
+üst çubukta sola "Animeh'e dön", ortaya **Keşfet · Takip · Senin İçin**, sağa
+arama düğmesi oturur. Video izlenen sekmelerde (`Ana sayfa`, `Arkadaşlar`)
+`TokScreenTimeGate` günlük süre sınırını (PIN'li) ve mola hatırlatıcısını
+uygular.
 
 ---
 
@@ -680,77 +693,160 @@ yüklemeye düşüyor — yani bu adım var olmadan önceki davranışa.
 Düzeltme yalnızca **bundan sonra** yüklenen videolar için geçerli. Kovadaki
 116 MB'lık dosya kendiliğinden küçülmez; silip yeniden yüklemek gerekiyor.
 
+## 6.18 Arayüz 0.6.11: ilerleme çubuğu, ikonlar, kararlılık
+
+- **İlerleme çubuğu:** etkin videonun altında 2 dp'lik çizgi (oynatılan +
+  önbelleğe alınan). Basılı tutup sürükleyince 6 dp'ye büyür, tutamaç ve
+  "0:05 / 0:14" süresi çıkar, bırakınca o noktaya sarar; dokunmak da sarar.
+- **İkonlar:** `TokIcons.kt`, 24×24 SVG yol verisinden (`addPathNodes`)
+  kurulmuş kendi ikon ailemiz; raydakiler dolu, diğerleri yuvarlak uçlu
+  çizgi. Video üstünde `TokShadowIcon` (altında koyu kopya) ile okunur.
+- **Kararlılık:** PlayerView'in siyah "shutter"ı şeffaf (kaydırırken siyah
+  yanıp sönme bitti); sayfa ayrılınca `player = null` bırakılır; sayfadan
+  çıkınca duraklatma işareti sıfırlanır; uygulama arka plana gidince video
+  durur, dönünce yalnız oynuyorsa devam eder.
+- **TikTok davranışları:** çift dokunma beğenir (zaten beğenildiyse yalnız
+  kalp çıkar), dokunulan yerden kalp yükselir; beğeni düğmesi zıplar; ses
+  diski video oynarken döner; uzun ses adı kayar.
+- **Siyah kapaklar:** yüklemede kapak artık 1 sn, 2 sn, %25, %50, %15, %75 ve
+  0. kareler içinden ilk karanlık olmayanla seçiliyor (`CoverFrames`). Var
+  olan sesler için sunucu, ses sayfası açılınca kaynak videonun kapağı
+  karanlıksa (GD ile ortalama parlaklık < 24) sesi kullanan en beğenilen
+  diğer videoların kapaklarını dener, aydınlık olanı `sounds.cover_key`'e
+  yazar (şema 3). Parlaklık sonucu kapak anahtarı başına 30 gün önbellekte;
+  sesi kullanan bir video silinince seçim sıfırlanır.
+- **Ses adlandırma:** sesin sahibi (veya moderatör) ses sayfasındaki kalem
+  düğmesiyle adı değiştirir: `POST /shorts/sounds/{id}/rename {title}` (en
+  çok 80 karakter). Ses verisinde `is_mine`, ses sayfasında `can_rename`.
+
 ---
 
 ## 7. REST yüzeyi
 
-Namespace `animeh/v1`. **Her rotada gerçek bir `permission_callback`.**
+Namespace `animeh/v1`. **Her rotada gerçek bir `permission_callback`.** Uçlar
+konuya göre beş kontrolörde toplanır: `ShortsController`,
+`ShortsSocialController`, `ShortsLibraryController`, `ShortsReportsController`
+ve `ShortsFeedController`.
 
 ### Giriş gerektirmeyenler
 
 | | |
 | --- | --- |
-| `GET /shorts/feed?tab=foryou\|following` | akış |
-| `GET /shorts/{id}` | tek video |
-| `GET /shorts/{id}/comments` | yorumlar (`parent` ile yanıtlar) |
-| `GET /shorts/tags` | öne çıkan etiketler |
-| `GET /shorts/tags/{tag}` | etiket sayfası |
+| `GET /shorts/feed?tab=foryou\|following\|friends` | akış (`friends` boşsa oturumluda `suggestions` döner) |
+| `GET /shorts/explore` | Keşfet ızgarası (10 dk transient) |
+| `GET /shorts/{id}` | tek video (planlı video yalnız sahibine açık) |
+| `GET /shorts/by-slug/{slug}` | derin bağlantı çözümleme (gizli/yok aynı 404) |
+| `GET /shorts/{id}/download` | 10 dk imzalı indirme URL'i (`allow_download=0` → `403 animeh_download_off`) |
+| `GET /shorts/{id}/comments?sort=top\|new&parent=` | yorumlar ve yanıtlar (`comments_enabled` bayrağıyla) |
+| `GET /shorts/tags`, `GET /shorts/tags/{tag}` | öne çıkan etiketler ve etiket sayfası |
 | `GET /shorts/sounds/{id}` | ses sayfası |
-| `GET /shorts/users/{id}` | yaratıcı sayfası |
-| `GET /shorts/search?q=` | arama |
-| `POST /shorts/{id}/view` | görüntülenme |
+| `GET /shorts/users/{id}` | yaratıcı özeti ve videoları |
+| `GET /shorts/users/{id}/videos\|reposts\|liked\|collections\|playlists` | profil sekmeleri (gizlilik ve `liked_public` denetimli) |
+| `GET /shorts/collections/{id}`, `GET /shorts/playlists/{id}` | koleksiyon ve oynatma listesi içeriği |
+| `GET /shorts/search?q=&type=top\|videos\|tags\|sounds\|creators` | sekmeli arama |
+| `POST /shorts/{id}/view` | tekil görüntülenme |
+| `POST /shorts/events` | toplu izleme olayları (≤ 50; oturumsuzda yalnız `view_count`) |
 
 Katalog gibi açık: ilk videonun önündeki duvar, hesap açma sebebinin önündeki
-duvardır. Beğeni düğmesi hesap istiyor.
+duvardır. Yazma işlemleri hesap istiyor.
 
 ### Oturum gerektirenler
 
 | | |
 | --- | --- |
-| `POST /shorts/uploads` | parçaları imzala |
-| `POST /shorts/uploads/complete` | tamamla ve kaydet |
+| `POST /shorts/uploads`, `POST /shorts/uploads/complete` | parça imzalama ve kayıt (`privacy`, `allow_*`, `sound_id`, `stitch_of`, `publish_at`, `cover_text`) |
 | `POST /shorts/{id}/cover` | kapak (ham JPEG gövde) |
-| `PUT/DELETE /shorts/{id}` | açıklamayı değiştir / sil |
-| `POST/DELETE /shorts/{id}/like` | beğeni |
-| `POST/DELETE /shorts/{id}/save` | kaydetme |
-| `POST /shorts/{id}/comments` | yorum |
-| `DELETE /shorts/comments/{id}` | yorum sil |
-| `POST/DELETE /shorts/comments/{id}/like` | yorum beğenisi |
-| `POST/DELETE /shorts/users/{id}/follow` | takip |
-| `GET /me/shorts`, `/me/shorts/saved`, `/me/shorts/stats` | kendi rafın |
+| `PUT/DELETE /shorts/{id}` | açıklama/gizlilik güncelleme / silme (ilişkili tüm satırları temizler) |
+| `POST/DELETE /shorts/{id}/like`, `save`, `repost`, `pin` | beğeni, favori, repost, profilde sabitleme (≤ 3) |
+| `POST /shorts/{id}/not-interested` | İlgilenmiyorum (akış önbelleğini sıfırlar) |
+| `POST /shorts/{id}/report`, `POST /shorts/comments/{id}/report` | şikâyet (hedef başına tek kayıt) |
+| `POST /shorts/{id}/comments`, `DELETE /shorts/comments/{id}` | yorum yazma / silme |
+| `POST/DELETE /shorts/comments/{id}/like`, `dislike`, `pin` | yorum beğenisi, özel beğenmeme, sabitleme (yalnız video sahibi) |
+| `POST /shorts/sounds/{id}/rename` | ses adlandırma (sahip veya moderatör) |
+| `POST/DELETE /shorts/users/{id}/follow`, `block` | takip ve iki yönlü engelleme |
+| `POST /shorts/users/{id}/view-profile` | karşılıklı profil görüntüleme kaydı (günde bir) |
+| `GET /shorts/users/suggest?q=` | `@bahsetme` / takip önerileri (≤ 8) |
+| `GET /me/shorts`, `saved`, `stats`, `blocked`, `profile-views` | kişisel listeler ve istatistik |
+| `GET/POST /me/shorts/profile` | bio, bağlantı, `liked_public`, `profile_views` |
+| `GET /me/shorts/notifications?kind=`, `POST .../seen` | gelen kutusu (`all\|likes\|comments\|mentions\|followers`) |
+| `GET/POST /me/shorts/collections`, `PUT/DELETE .../collections/{id}`, `POST/DELETE .../items/{short}` | koleksiyon yönetimi (`?short_id=` ile `contains` bayrağı) |
+| `GET/POST /me/shorts/playlists`, `POST .../items`, `DELETE .../items/{short}` | oynatma listesi yönetimi |
+| `GET/POST/DELETE /me/shorts/keyword-filters`, `POST /me/shorts/feed/reset` | anahtar kelime filtresi (≤ 50) ve akış sıfırlama |
+| `GET/DELETE /me/shorts/history` | izleme geçmişi listeleme ve temizleme |
 
 ### Yönetim
 
 | | |
 | --- | --- |
-| `GET /admin/shorts` | her video, yayınlanmamışlar dahil |
-| `DELETE /admin/shorts/{id}` | kaldır — satır, video ve kapak birlikte |
+| `GET /admin/shorts`, `DELETE /admin/shorts/{id}` | tüm videolar ve silme (satır + video + kapak) |
+| `GET /admin/shorts/reports?status=` | şikâyet kuyruğu (`open\|dismissed\|removed\|all`, hedef önizlemeli `target`) |
+| `POST /admin/shorts/reports/{id}/resolve` | şikâyet çözümleme (`action: dismiss\|remove`) |
 
 ---
 
 ## 8. Akış nasıl sıralanıyor
 
-Bir öneri motoru değil ve öyleymiş gibi de yapmıyor.
+Giriş yapmış kullanıcılar için **Senin İçin** (`tab=foryou`) sekmesi
+`ShortsFeedRanker::page()` üzerinden kişiselleştirilir; girişsiz izleyicilerde
+veya son 30 günde sıralanacak aday yoksa önceki tazelik + etkileşim kuralına
+(`görülmemişler önce → son 3 gün → izlenme + beğeni×4 + kaydetme×6 + yorum×8`)
+düşülür.
 
-Yeniden eskiye, ama **izleyicinin daha önce gördüğü her şey görmediklerinin
-arkasına** itiliyor, ve her grubun içinde beğeni sayısı eşitliği bozuyor. Bu
-büyüklükte bir katalogda herhangi bir puandan daha iyi bir akış, ve önemli
-olan özelliği taşıyor: kaydırmak, az önce geçtiğin videoyu geri getirmiyor.
+### İzleme olayları ve artımlı puanlama
 
-"Görüldü" satırları otuz gün sonra budanıyor — silinmeden tutulsa küçük bir
-katalogda akış döner, sonsuza kadar tutulsa tablo anlattığı videoları aşar.
+Uygulama her video izlenişini `WatchSample(shortId, watchedMs, durationMs, loops)`
+olarak yerel Room tablosuna (`tok_watch_events`, sürüm 5) yazar; **20 olay**
+birikince ya da uygulama arka plana geçince `WatchEventQueue` en fazla 50'şerlik
+paketlerle `POST /shorts/events` ucuna gönderir (çevrimdışı tavan **1000 olay**).
+Sunucu tek istekte en fazla 3 toplu sorgu grubuyla `animeh_short_watch` (180 gün
+sonra günlük temizlikte budanır), `animeh_shorts.rank_score` ve kullanıcının en
+güçlü 30 etiketini tutan `animeh_short_tag_affinity` tablolarını günceller.
+
+Olay ağırlıkları (`Support\FeedScore`):
+
+| Olay | Ağırlık |
+| --- | --- |
+| Hızlı geçme (`< 2 sn` ve tamamlanmadı) | `−2` |
+| İlgilenmiyorum | `−10` |
+| Beğeni / Yorum / Kaydetme / Repost | `+2` / `+4` / `+5` / `+6` |
+| Tam izleme (`≥ %90`) | `+8` |
+| Tekrar izleme (`loops > 0`) | `+12` |
+
+### Tek SQL aday seçimi ve 10 dakikalık önbellek
+
+Önbellek ıskasında `ShortsFeedRanker` tek bir indeksli sorguyla
+(`KEY rank_score_idx (published, privacy, rank_score)`) son 30 günden en çok 200
+aday çeker; gizlilik (`visible_sql`), engelleme (`animeh_short_blocks`),
+`animeh_short_not_interested` ve kullanıcının susturduğu anahtar kelimeler
+(`animeh_short_keyword_filters`, açıklama ve kapak metninde) SQL içinde elenir.
+Puanlama SQL'de hesaplanır:
+
+```
+feed_score = (normalise_rank(rank_score) + 0.6 × etiket_ilgisi) × 0.5^(yaş_saat / 72)
+```
+
+PHP tarafında yalnızca iki hafif son işlem yapılır: sayfanın `%20`'si keşif
+yuvasına (`ceil(0.2 × n)`) ayrılır ve aynı yaratıcıdan art arda en fazla 2 video
+gelir (`FeedScore::diversify`).
+
+**Sunucu yükü notu:** Sıralayıcı sonucu kullanıcı başına **10 dakika** boyunca
+transient'ta (`animeh_tok_feed_u{id}`) saklanır; sonraki sayfalar yeni sıralama
+sorgusu atmadan bu listeden dilimlenir. "İlgilenmiyorum", anahtar kelime
+filtresi veya `POST /me/shorts/feed/reset` çağrısı önbelleği anında temizler.
 
 ---
 
 ## 9. Bildirimler
 
-Mevcut push altyapısı üzerinden, yalnızca üç durumda:
+Gelen kutusu (`GET /me/shorts/notifications?kind=`) `all`, `likes`
+(`like` + `comment_like`), `comments` (`comment` + `comment_reply`), `mentions`
+(`mention`) ve `followers` (`follow`) filtrelerini destekler; `repost` ve `pin`
+türleri `all` altında listelenir. Planlı yayın açıldığında takipçilere giden
+`scheduled_live` yalnız push kuyruğu türüdür.
 
-- videonu biri beğendi
-- videona biri yorum yaptı
-- biri seni takip etmeye başladı
-
-Kendi videonu beğenmen bildirim üretmiyor.
+Push gönderimleri artık REST isteğinin içinde Firebase'e yapılmaz; ayrıntı
+**§14**'te. Kendi videonu beğenmen veya kendine `@bahsetme` yazman bildirim
+üretmez.
 
 ---
 
@@ -842,3 +938,145 @@ Kendi videonu beğenmen bildirim üretmiyor.
   düşüyor ama hangi telefonun ne verdiği burada denenemedi.
 - Backblaze'e çok parçalı doğrudan yükleme: aynı kod yolu bölüm yükleyicisinde
   çalışıyor, ama bu uçla birlikte hiç koşulmadı.
+
+---
+
+## 11. Gizlilik, engelleme, indirme ve şikâyet
+
+### Gizlilik ve izinler
+
+Her video üç görünürlük değerinden birini taşır (`Support\ShortPrivacy`):
+
+- `everyone`: herkese açık.
+- `friends`: **karşılıklı takip** (izleyici yaratıcıyı, yaratıcı da izleyiciyi
+  takip ediyor olmalı; tek yönlü takip açmaz).
+- `self`: yalnız video sahibi.
+
+Eski `public`/`followers`/`private` değerleri okurken sırasıyla
+`everyone`/`friends`/`self` olarak katlanır. `ShortsRepository::visible_sql()`
+tüm akış, etiket, ses, arama, profil, koleksiyon, oynatma listesi ve derin
+bağlantı sorgularına uygulanır: gizli veya zamanı gelmemiş bir video sahibi
+dışında hiçbir listede ve sayaçta görünmez.
+
+Video başına üç izin bayrağı saklanır: `allow_comments` (kapalıysa `403
+animeh_comments_off`), `allow_download` (kapalıysa `403 animeh_download_off`) ve
+`allow_stitch` (kapalıysa `403 STITCH_OFF`).
+
+### Filigransız indirme
+
+`GET /shorts/{id}/download` görünürlük ve `allow_download` denetiminden sonra 10
+dakika geçerli imzalı URL döndürür. Android'de `ShortDownloader` videoyu yeniden
+kodlamadan akışla `MediaStore.Video` (`Movies/Animeh`) altına kaydeder.
+
+### İki yönlü engelleme
+
+`POST /shorts/users/{id}/block` tek satır yazar (`animeh_short_blocks`) ve iki
+yönlü takip ilişkilerini siler. Engel her iki yönde işler: iki kullanıcı
+birbirinin videolarını listelerde ve aramada göremez; yorum, takip, koleksiyon
+ekleme ve profil görüntüleme yazma uçları `403 BLOCKED` döndürür, `@bahsetme`
+bildirimi sessizce atlanır.
+
+### Şikâyet ve yönetim kuyruğu
+
+Oturumlu kullanıcılar video (`POST /shorts/{id}/report`) veya yorum
+(`POST /shorts/comments/{id}/report`) şikâyet edebilir; geçerli nedenler
+`spam`, `nudity`, `violence`, `hate`, `harassment`, `spoiler`, `copyright`,
+`other`. Aynı hedefe ikinci şikâyet yeni satır açmaz (`created: false`).
+
+Yönetim panelindeki `AdminShortsScreen` artık **Videolar** ve **Şikâyetler**
+sekmeli. `GET /admin/shorts/reports` her satırda şikâyetçi bilgisiyle birlikte
+`target` önizlemesi döndürür (video için kapak URL'i, açıklama özeti ve yaratıcı
+adı; yorum için metin özeti ve yazar adı; hedef silinmişse `null`). Moderatör
+`POST /admin/shorts/reports/{id}/resolve` ile `dismiss` (yalnız o şikâyeti
+kapatır) veya `remove` (videoyu/yorumu siler ve hedefin açık tüm şikâyetlerini
+`removed` olarak kapatır) uygular.
+
+---
+
+## 12. Hayalet bağlantı (`/tok/`)
+
+Paylaşım yaprağı ve Open Graph web sayfası yerine **hayalet bağlantı** modeli
+kullanılır:
+
+- Bağlantı biçimi `https://<alan>/tok/<slug>` (uygulama içi özel şema
+  `animeh://tok/<slug>`). Uzun basma menüsündeki "Bağlantıyı kopyala" bu adresi
+  panoya koyar.
+- Android `AndroidManifest.xml` içinde `https://${roomLinkHost}/tok/*`
+  (`autoVerify=true`) ve `animeh://tok/*` tanımlıdır. Uygulama kuruluysa Android
+  bağlantıyı sunucuya gitmeden doğrudan açar; uygulama `GET /shorts/by-slug/{slug}`
+  ile videoyu çeker. Gizli veya olmayan slug aynı `404 animeh_not_found` yanıtını
+  verir ve `GhostVideoScreen` ("Bu video yok ya da gizli") gösterilir.
+- Uygulama kurulu değilse tarayıcı WordPress'e **hiç uğramadan** statik
+  `tok-ghost` sayfasına düşer (`wordpress-plugin/animeh/assets/tok-ghost/`:
+  `index.html` + `.htaccess`, `noindex`, `Cache-Control: no-store`). Sayfa
+  Android'de `intent://tok/<slug>` ile uygulamayı açmayı dener, kurulu değilse
+  `/app` kurulum sayfasına yönlendirir.
+- **Kurulum ve ön koşul:** WordPress'te **Animeh → Entegrasyonlar** ekranındaki
+  "Dosyaları site köküne kopyala" düğmesi iki dosyayı `ABSPATH/tok/` klasörüne
+  kopyalar. Otomatik uygulama eşleşmesi (App Links) için aynı ekrana release
+  APK'sinin SHA-256 parmak izinin girilmiş olması gerekir.
+
+---
+
+## 13. Oluşturma stüdyosu, taslaklar, ses ve Stitch
+
+- **Kamera (`TokCameraScreen`, `ClipStack`):** CameraX `1.4.1` ile çoklu klip
+  çekim (toplam ≤ 180 sn), `0.3x/0.5x/1x/2x/3x` hız, 3/10 sn zamanlayıcı,
+  ön/arka kamera, flaş ve galeri seçimi. Tek 1x klipte yeniden kodlama atlanır.
+- **Düzenleyici (`TokEditorScreen`, `TokEdits`):** metin katmanları, çıkartma,
+  renk filtresi (`None/Warm/Cool/Mono/Vivid/Fade`), zaman şeridinden kapak karesi
+  ve kapak yazısı (≤ 60 karakter). Yalnız kapak seçimi/yazısı yeniden kodlama
+  tetiklemez; gerçek video düzenlemesi varsa Media3 `Transformer` çalışır.
+- **Taslaklar (`DraftsScreen`, Room `tok_drafts`):** Yalnız cihazda saklanır;
+  `AnimehDatabase` sürüm 5 (`MIGRATION_4_5`) ile `tok_watch_events` ve
+  `tok_drafts` tabloları önbellek olmadığı için yıkıcı olmayan geçişle eklenir.
+- **Ses yeniden kullanımı:** Ses sayfasındaki "Bu sesi kullan" kamerayı o sesle
+  açar; düzenleyicide mikrofon seslendirmesi ve orijinal ses seviyesi ayarlanır.
+  `complete_upload` `sound_id` aldığında yeni ses kaydı açmaz, `use_count`'u
+  artırır ve `origin_short_id`'yi korur. Kaynak video gizliyse veya engelliyse
+  `403 SOUND_OFF` döner.
+- **Stitch (`StitchScreen`, `StitchPlan`):** Kaynak videodan 1–5 saniyelik kesit
+  seçilip yeni kayıtla sıralı (`EditedMediaItemSequence`) birleştirilir.
+  `complete_upload` `stitch_of` alanını doğrular; kaynak yoksa veya
+  `allow_stitch = 0` ise `403 STITCH_OFF` döner. Video DTO'sundaki `stitch_source`
+  (`{id, slug, creator}`) akışta kaynak çipini gösterir; kaynak video silinince
+  `stitch_of = 0` olur ve çip düşer.
+
+---
+
+## 14. Bildirim kuyruğu, planlı yayın ve sunucu sınırları
+
+Paylaşımlı barındırma sınırları (1 çekirdek, 20 eşzamanlı PHP süreci, sınırlı
+G/Ç) gereği REST istekleri içinde dış HTTP çağrısı ve istemci yoklaması
+yapılmaz:
+
+- **Bildirim kuyruğu (`Storage\NotificationQueue`):** Beğeni, yorum, takip,
+  bahsetme, repost, sabitleme ve planlı yayın bildirimleri istek anında
+  `animeh_short_notify_queue` tablosuna yazılır. Gönderim yanıt kapandıktan sonra
+  (`fastcgi_finish_request()` varsa `shutdown` kancasında, tek parti ≤ 20 satır)
+  ve dakikalık WP-Cron (`animeh_notify_drain`) ile yapılır. Her satır
+  `claimed_at` ile tek kez sahiplenilir; 10 dakikadan eski yarım kalmış
+  sahiplenmeler geri alınır, 3 başarısız denemede satır düşer. `FirebaseClient`
+  zaman aşımı 5 saniyedir.
+- **Planlı yayın (`Support\Schedule`):** `complete_upload` `publish_at` değerini
+  10 dakika ile 30 gün arasında kabul eder (dışı `400 BAD_SCHEDULE`). Görünürlük
+  cron'a değil `visible_sql()` zaman kontrolüne bağlıdır. 10 dakikalık WP-Cron
+  (`animeh_tok_publish_due`, `animeh_ten_minutes`) zamanı gelen videoların
+  takipçileri için kuyruğa `scheduled_live` bırakır (tur başına ≤ 100) ve
+  tekrarlamaması için `publish_at = NULL` yapar.
+- **Veritabanı şemaları:** `ShortsSchema::VERSION = '4'` (20 tablo) ve
+  `ShortsFeedSchema::VERSION = '1'` (4 Faz C tablosu: `watch`, `tag_affinity`,
+  `not_interested`, `keyword_filters`). Önbellekler: `ShortsFeedRanker` kullanıcı
+  başına 10 dk transient, `GET /shorts/explore` ortak 10 dk transient.
+
+---
+
+## 15. Kapsam dışı ve nedenleri
+
+- **Düet, doğrudan mesajlar (DM), paylaşım yaprağı (QR/dış uygulama/Open Graph),
+  filigran:** Kullanıcı kararıyla kapsam dışı bırakıldı; paylaşım yerine hayalet
+  bağlantı, etkileşim için repost kullanılıyor.
+- **CANLI yayın:** Paylaşımlı hosting RTMP/WebRTC akışı çalıştıramıyor.
+- **AR yüz efektleri, otomatik altyazı (ASR), sesli/GIF yorum:** Sunucu veya
+  cihaz maliyeti ve bakım yükü nedeniyle ertelendi.
+- **Marka:** TikTok adı, logosu ve yazı tipi kullanılmaz.

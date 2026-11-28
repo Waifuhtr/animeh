@@ -43,8 +43,27 @@ class LibraryViewModel @Inject constructor(
     /** The collection feeding the current tab, cancelled when the tab changes. */
     private var listJob: Job? = null
 
+    private val staleness = com.animeh.app.core.Staleness(maxAgeMillis = 60 * 1000L)
+
     init {
         loadList(LibraryTab.FAVORITES)
+        staleness.loaded()
+
+        viewModelScope.launch {
+            com.animeh.app.core.DataChanges.events.collect { staleness.invalidate() }
+        }
+    }
+
+    /**
+     * The screen came back into view. The history tab in particular: it is
+     * the one place an episode just watched has to appear, and it used to
+     * appear only after a restart.
+     */
+    fun onResumed() {
+        if (staleness.isStale) {
+            staleness.loaded()
+            reload()
+        }
     }
 
     fun selectTab(tab: LibraryTab) {

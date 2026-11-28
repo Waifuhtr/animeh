@@ -36,14 +36,23 @@ use Animeh\Rest\NovelController;
 use Animeh\Rest\RewardsController;
 use Animeh\Rest\SocialController;
 use Animeh\Rest\ShortsController;
+use Animeh\Rest\ShortsFeedController;
+use Animeh\Rest\ShortsLibraryController;
+use Animeh\Rest\ShortsSocialController;
+use Animeh\Rest\ShortsReportsController;
 use Animeh\Rest\StorageController;
 use Animeh\Rest\TestController;
 use Animeh\Rest\UserPrivacy;
 use Animeh\Storage\CatalogSchema;
+use Animeh\Storage\EmailVerification;
+use Animeh\Storage\Mailer;
 use Animeh\Storage\FontRepository;
 use Animeh\Storage\FrameRepository;
 use Animeh\Storage\LogRepository;
+use Animeh\Storage\NotificationQueue;
 use Animeh\Storage\Schema;
+use Animeh\Storage\ShortsFeedSchema;
+use Animeh\Storage\ShortsRepository;
 use Animeh\Storage\ShortsSchema;
 use Animeh\Storage\SnapshotStore;
 use Animeh\Storage\SocialRepository;
@@ -76,6 +85,7 @@ final class Plugin {
 		add_action( 'init', array( Schema::class, 'maybe_upgrade' ) );
 		add_action( 'init', array( CatalogSchema::class, 'maybe_upgrade' ) );
 		add_action( 'init', array( ShortsSchema::class, 'maybe_upgrade' ) );
+		add_action( 'init', array( ShortsFeedSchema::class, 'maybe_upgrade' ) );
 
 		// Registered before `rest_api_init` so the bearer token is resolved by
 		// the time any permission callback asks who is calling.
@@ -83,6 +93,21 @@ final class Plugin {
 
 		// The WordPress user list names the administrator's login to anyone.
 		UserPrivacy::register();
+
+		// The live host has PHP's mail() switched off; without this nothing
+		// the site sends — verification codes, password resets — leaves it.
+		Mailer::register();
+
+		// A completed password reset proves the address works as well as a
+		// code would, so it counts as verification.
+		add_action(
+			'after_password_reset',
+			static function ( $user ): void {
+				if ( $user instanceof \WP_User ) {
+					EmailVerification::mark_verified( (int) $user->ID );
+				}
+			}
+		);
 
 		add_action(
 			'rest_api_init',
@@ -103,6 +128,10 @@ final class Plugin {
 				( new JikanController() )->register_routes();
 				( new MangaBakaController() )->register_routes();
 				( new ShortsController() )->register_routes();
+				( new ShortsSocialController() )->register_routes();
+				( new ShortsLibraryController() )->register_routes();
+				( new ShortsReportsController() )->register_routes();
+				( new ShortsFeedController() )->register_routes();
 				( new EmojiController() )->register_routes();
 				( new InsightsController() )->register_routes();
 			}
@@ -112,6 +141,14 @@ final class Plugin {
 			add_action( 'admin_menu', array( MenuPage::class, 'register' ) );
 			add_action( 'admin_enqueue_scripts', array( Assets::class, 'enqueue' ) );
 		}
+
+		// Push notifications leave through a queue: the request writes rows,
+		// the drain after the response (or the minute cron) sends them.
+		NotificationQueue::register();
+
+		// Scheduled videos open on their own time; the pass only queues the
+		// "it's live" notification, so the cron never sends inside a request.
+		ShortsRepository::register_publish_cron();
 
 		// The media proxy streams and exits, so it hangs off admin-post rather
 		// than the REST API, whose response handling would buffer it.
@@ -164,6 +201,7 @@ final class Plugin {
 		Schema::install();
 		CatalogSchema::install();
 		ShortsSchema::install();
+		ShortsFeedSchema::install();
 		FontRepository::ensure_directory();
 		FrameRepository::ensure_directory();
 		Permissions::grant_to_administrators();
@@ -175,6 +213,10 @@ final class Plugin {
 	public static function cleanup(): void {
 		( new TokenRepository() )->prune();
 		( new LogRepository() )->prune();
+
+		// Accounts that signed up and never confirmed their address.
+		// Administrators and moderators are never touched.
+		EmailVerification::sweep();
 	}
 
 	/**

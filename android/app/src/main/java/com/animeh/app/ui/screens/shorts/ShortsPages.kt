@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +72,7 @@ fun ShortTagScreen(
         PageHeader(
             title = state.title,
             subtitle = stringResource(R.string.tok_tag_videos, state.subtitle.toIntOrNull() ?: 0),
-            icon = Icons.Filled.Tag,
+            icon = TokIcons.Hashtag,
         )
     }
 }
@@ -80,9 +81,13 @@ fun ShortTagScreen(
 fun ShortSoundScreen(
     onBack: () -> Unit,
     onOpenShort: (Long) -> Unit,
+    /** "Bu sesi kullan": open the camera with this sound. */
+    onUseSound: (Long) -> Unit = {},
     viewModel: ShortSoundViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var editing by remember { mutableStateOf(false) }
+    val saved = stringResource(R.string.tok_sound_renamed)
 
     ShortGridPage(
         state = state,
@@ -96,19 +101,97 @@ fun ShortSoundScreen(
             title = state.title,
             subtitle = state.subtitle,
             cover = state.cover,
-            icon = Icons.Filled.MusicNote,
+            icon = TokIcons.Music,
+            // Only on a sound this account made: it is named on every video
+            // that uses it, so it is the maker's name to give.
+            onEdit = if (state.canRename) ({ editing = true }) else null,
+        )
+        if (state.soundId > 0L) {
+            Button(
+                onClick = { onUseSound(state.soundId) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = com.animeh.app.ui.screens.shorts.theme.TokColors.Red,
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                ),
+                shape = RoundedCornerShape(4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Icon(TokIcons.Music, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.tok_use_sound))
+            }
+        }
+    }
+
+    if (editing) {
+        RenameSoundDialog(
+            current = state.title,
+            busy = state.renaming,
+            onDismiss = { editing = false },
+            onSave = { title ->
+                viewModel.rename(title, saved)
+                editing = false
+            },
         )
     }
 }
+
+/** Naming a sound. */
+@Composable
+private fun RenameSoundDialog(
+    current: String,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var text by remember(current) { mutableStateOf(current) }
+    val clean = text.trim()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tok_sound_rename)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(SOUND_TITLE_MAX) },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.tok_sound_name)) },
+                    supportingText = { Text("${text.length}/$SOUND_TITLE_MAX") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    stringResource(R.string.tok_sound_rename_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(clean) },
+                enabled = !busy && clean.isNotEmpty() && clean != current,
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}
+
+/** Matches the server's limit. */
+private const val SOUND_TITLE_MAX = 80
 
 @Composable
 fun ShortCreatorScreen(
     onBack: () -> Unit,
     onOpenShort: (Long) -> Unit,
     onEditProfile: () -> Unit,
+    creatorId: Long? = null,
     viewModel: ShortCreatorViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(creatorId) { creatorId?.let(viewModel::bind) }
 
     ShortGridPage(
         state = state,
@@ -166,7 +249,7 @@ private fun ShortGridPage(
                 title = { Text(state.title, maxLines = 1) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                        Icon(TokIcons.Back, stringResource(R.string.back))
                     }
                 },
             )
@@ -252,6 +335,7 @@ private fun PageHeader(
     subtitle: String,
     cover: String = "",
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onEdit: (() -> Unit)? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(16.dp),
@@ -275,10 +359,16 @@ private fun PageHeader(
 
         Spacer(Modifier.width(14.dp))
 
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (subtitle.isNotBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
+        }
+
+        if (onEdit != null) {
+            IconButton(onClick = onEdit) {
+                Icon(TokIcons.Edit, stringResource(R.string.tok_sound_rename), tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -319,7 +409,7 @@ private fun CreatorHeader(state: ShortGridState, onFollow: () -> Unit, onEdit: (
             Spacer(Modifier.height(6.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Link, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                Icon(TokIcons.Link, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
                     // Without the scheme, which nobody reads and which is the
@@ -345,7 +435,7 @@ private fun CreatorHeader(state: ShortGridState, onFollow: () -> Unit, onEdit: (
         // thing you can do here that somebody else cannot.
         if (state.isSelf) {
             OutlinedButton(onClick = onEdit) {
-                Icon(Icons.Filled.Edit, null, Modifier.size(16.dp))
+                Icon(TokIcons.Edit, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.tok_profile_edit))
             }
@@ -407,7 +497,7 @@ private fun ShortTile(short: ShortDto, onClick: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(
-                    Icons.Filled.Movie,
+                    TokIcons.Videos,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(28.dp),
@@ -431,7 +521,7 @@ private fun ShortTile(short: ShortDto, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                Icons.Filled.PlayArrow,
+                TokIcons.Play,
                 contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier.size(14.dp),
@@ -455,7 +545,7 @@ private fun ShortTile(short: ShortDto, onClick: () -> Unit) {
                     .padding(horizontal = 5.dp, vertical = 2.dp)
             ) {
                 Icon(
-                    Icons.Filled.VisibilityOff,
+                    TokIcons.EyeOff,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(12.dp),
@@ -502,7 +592,7 @@ fun ShortSearchScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                        Icon(TokIcons.Back, stringResource(R.string.back))
                     }
                 },
             )
@@ -524,7 +614,7 @@ fun ShortSearchScreen(
 
                 items(state.trending, key = { "trend-${it.key}" }) { tag ->
                     ListRow(
-                        icon = Icons.Filled.Tag,
+                        icon = TokIcons.Hashtag,
                         title = "#${tag.tag}",
                         subtitle = stringResource(R.string.tok_tag_videos, tag.count),
                         onClick = { onOpenTag(tag.tag) },
@@ -550,7 +640,7 @@ fun ShortSearchScreen(
 
                 items(state.results.tags, key = { "tag-${it.key}" }) { tag ->
                     ListRow(
-                        icon = Icons.Filled.Tag,
+                        icon = TokIcons.Hashtag,
                         title = "#${tag.tag}",
                         subtitle = stringResource(R.string.tok_tag_videos, tag.count),
                         onClick = { onOpenTag(tag.tag) },
@@ -564,7 +654,7 @@ fun ShortSearchScreen(
                 items(state.results.sounds, key = { "sound-${it.id}" }) { sound ->
                     ListRow(
                         avatar = sound.coverUrl,
-                        icon = Icons.Filled.MusicNote,
+                        icon = TokIcons.Music,
                         title = sound.title,
                         subtitle = sound.author,
                         onClick = { onOpenSound(sound.id) },
@@ -641,10 +731,24 @@ private fun ListRow(
 fun ShortUploadScreen(
     onBack: () -> Unit,
     onUploaded: () -> Unit,
+    /** A video the studio already made, so the picker step is skipped. */
+    initialUri: String? = null,
+    /** "Use this sound" and stitch, carried from the studio. */
+    soundId: Long = 0L,
+    stitchOf: Long = 0L,
     viewModel: ShortUploadViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+
+    var prefilled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(initialUri) {
+        if (!prefilled && !initialUri.isNullOrBlank()) {
+            prefilled = true
+            viewModel.setOrigin(soundId, stitchOf)
+            viewModel.pick(Uri.parse(initialUri))
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let(viewModel::pick)
@@ -666,7 +770,7 @@ fun ShortUploadScreen(
                 title = { Text(stringResource(R.string.tok_upload)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                        Icon(TokIcons.Back, stringResource(R.string.back))
                     }
                 },
             )
@@ -684,7 +788,7 @@ fun ShortUploadScreen(
                 enabled = !state.uploading,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(Icons.Filled.VideoLibrary, null, Modifier.size(18.dp))
+                Icon(TokIcons.Videos, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.tok_upload_pick))
             }
@@ -759,6 +863,8 @@ fun ShortUploadScreen(
                 Spacer(Modifier.width(12.dp))
                 Text(stringResource(R.string.tok_upload_adult))
             }
+
+            TokUploadOptions(state = state, viewModel = viewModel)
 
             if (state.uploading) {
                 // Which half of the bar this is. Re-encoding is slower than it
@@ -935,7 +1041,7 @@ fun ShortNotificationsScreen(
                 title = { Text(stringResource(R.string.tok_notifications)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                        Icon(TokIcons.Back, stringResource(R.string.back))
                     }
                 },
             )
@@ -1040,7 +1146,7 @@ fun ShortProfileScreen(
                 title = { Text(stringResource(R.string.tok_profile_edit)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                        Icon(TokIcons.Back, stringResource(R.string.back))
                     }
                 },
             )
@@ -1111,7 +1217,7 @@ fun ShortsProfileCard(
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.MovieFilter, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Icon(TokIcons.Clapper, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     stringResource(R.string.tok_stats_title),
@@ -1124,7 +1230,7 @@ fun ShortsProfileCard(
                 // short-video audience is a separate thing from their account.
                 IconButton(onClick = onEditProfile, modifier = Modifier.size(34.dp)) {
                     Icon(
-                        Icons.Filled.Edit,
+                        TokIcons.Edit,
                         stringResource(R.string.tok_profile_edit),
                         modifier = Modifier.size(18.dp),
                     )
@@ -1175,7 +1281,7 @@ fun ShortsModeSheet(onDismiss: () -> Unit, onEnter: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.MovieFilter, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                Icon(TokIcons.Clapper, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
                     stringResource(R.string.tok_title),
@@ -1201,5 +1307,92 @@ fun ShortsModeSheet(onDismiss: () -> Unit, onEnter: () -> Unit) {
                 Text(stringResource(R.string.tok_stay))
             }
         }
+    }
+}
+
+
+/**
+ * Who may watch, what others may do with it, the words over the cover and
+ * when it goes out.
+ */
+@Composable
+private fun TokUploadOptions(state: ShortUploadState, viewModel: ShortUploadViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(R.string.tok_upload_who), style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                ShortsRepository.PRIVACY_EVERYONE to R.string.tok_privacy_everyone,
+                ShortsRepository.PRIVACY_FRIENDS to R.string.tok_privacy_friends,
+                ShortsRepository.PRIVACY_SELF to R.string.tok_privacy_self,
+            ).forEach { (value, label) ->
+                FilterChip(
+                    selected = state.privacy == value,
+                    onClick = { viewModel.setPrivacy(value) },
+                    label = { Text(stringResource(label)) },
+                )
+            }
+        }
+        if (state.privacy == ShortsRepository.PRIVACY_FRIENDS) {
+            Text(stringResource(R.string.tok_privacy_friends_hint), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
+
+        UploadSwitch(R.string.tok_upload_allow_comments, state.allowComments, viewModel::setAllowComments)
+        UploadSwitch(R.string.tok_upload_allow_stitch, state.allowStitch, viewModel::setAllowStitch)
+        UploadSwitch(R.string.tok_upload_allow_download, state.allowDownload, viewModel::setAllowDownload)
+
+        OutlinedTextField(
+            value = state.coverText,
+            onValueChange = viewModel::setCoverText,
+            label = { Text(stringResource(R.string.tok_upload_cover_text)) },
+            supportingText = { Text("${state.coverText.length}/$COVER_TEXT_MAX") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Text(stringResource(R.string.tok_upload_schedule), style = MaterialTheme.typography.titleSmall)
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                FilterChip(
+                    selected = state.scheduleAtMs == null,
+                    onClick = { viewModel.setSchedule(null) },
+                    label = { Text(stringResource(R.string.tok_upload_schedule_now)) },
+                )
+            }
+            items(TOK_SCHEDULE_PRESETS_H.size) { index ->
+                val hours = TOK_SCHEDULE_PRESETS_H[index]
+                val chosen = state.scheduleAtMs
+                // Selected when the stored time is this preset's, to the minute it was picked.
+                var pickedFor by remember { mutableStateOf<Long?>(null) }
+                FilterChip(
+                    selected = chosen != null && chosen == pickedFor,
+                    onClick = {
+                        val at = System.currentTimeMillis() + hours * 3_600_000L
+                        pickedFor = at
+                        viewModel.setSchedule(at)
+                    },
+                    label = { Text(stringResource(R.string.tok_upload_schedule_in_hours, hours)) },
+                )
+            }
+        }
+        state.scheduleAtMs?.let { at ->
+            Text(
+                stringResource(
+                    R.string.tok_upload_schedule_at,
+                    java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                        .format(java.util.Date(at)),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UploadSwitch(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Switch(checked = checked, onCheckedChange = onChange)
+        Spacer(Modifier.width(12.dp))
+        Text(stringResource(label))
     }
 }

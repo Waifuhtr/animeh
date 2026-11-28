@@ -106,6 +106,34 @@ final class FontRepository {
 			return new WP_Error( 'animeh_font_unreadable', __( 'Yüklenen dosya okunamadı.', 'animeh' ), array( 'status' => 400 ) );
 		}
 
+		return self::store_bytes( $bytes, $filename, $user_id );
+	}
+
+	/**
+	 * Validate and store a font that is already in memory.
+	 *
+	 * The path for fonts that never were an upload: decoded out of a
+	 * subtitle's own [Fonts] section, or fetched from Google Fonts. The same
+	 * checks as an upload, because the bytes are no more trusted.
+	 *
+	 * @param string $bytes    Font file contents.
+	 * @param string $filename Name for display only.
+	 * @param int    $user_id  User the font is recorded against.
+	 * @return array<string, mixed>|WP_Error The stored row, or an error.
+	 */
+	public static function store_bytes( string $bytes, string $filename, int $user_id ) {
+		$size = strlen( $bytes );
+		if ( $size <= 0 ) {
+			return new WP_Error( 'animeh_font_empty', __( 'Yüklenen dosya boş.', 'animeh' ), array( 'status' => 400 ) );
+		}
+		if ( $size > FontFile::MAX_BYTES ) {
+			return new WP_Error(
+				'animeh_font_too_large',
+				__( 'Font dosyası çok büyük.', 'animeh' ),
+				array( 'status' => 413 )
+			);
+		}
+
 		$font = FontFile::from_string( $bytes );
 		if ( null === $font ) {
 			return new WP_Error(

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AnimehTok Oluşturma Stüdyosu ve Ekran Süresi (Faz E + B9 + C3) -->
+
+    <!-- Ortak -->
+    <string name="tok_studio_next">İleri</string>
+    <string name="tok_studio_cancel">İptal</string>
+    <string name="tok_studio_done">Tamam</string>
+    <string name="tok_studio_delete">Sil</string>
+    <string name="tok_studio_close">Kapat</string>
+    <string name="tok_studio_off">Kapalı</string>
+    <string name="tok_studio_on">Açık</string>
+
+    <!-- Kamera (E1) -->
+    <string name="tok_camera_title">Kamera</string>
+    <string name="tok_camera_gallery">Galeri</string>
+    <string name="tok_camera_flip">Kamerayı çevir</string>
+    <string name="tok_camera_flash">Flaş</string>
+    <string name="tok_camera_speed">Hız</string>
+    <string name="tok_camera_timer">Zamanlayıcı</string>
+    <string name="tok_camera_timer_sec">%d sn</string>
+    <string name="tok_camera_undo">Son parçayı geri al</string>
+    <string name="tok_camera_record">Kaydet</string>
+    <string name="tok_camera_stop">Kaydı durdur</string>
+    <string name="tok_camera_hold_hint">Dokun veya basılı tut</string>
+    <string name="tok_camera_perm_title">Kamera ve mikrofon izni gerekli</string>
+    <string name="tok_camera_perm_body">Kısa video çekmek için kamera ve mikrofon erişimine izin vermelisin.</string>
+    <string name="tok_camera_perm_grant">İzin ver</string>
+    <string name="tok_camera_countdown_cancel">İptal etmek için dokun</string>
+    <string name="tok_camera_stitching">Parçalar birleştiriliyor…</string>
+    <string name="tok_camera_stitch_failed">Video birleştirilemedi. Tekrar dene.</string>
+    <string name="tok_camera_record_failed">Kayıt başlatılamadı.</string>
+    <string name="tok_camera_limit_reached">3 dakika sınırına ulaşıldı.</string>
+    <string name="tok_camera_sound_using">Ses: %1$s</string>
+
+    <!-- Düzenleyici (E2 + E3) -->
+    <string name="tok_editor_title">Düzenle</string>
+    <string name="tok_editor_tool_text">Metin</string>
+    <string name="tok_editor_tool_sticker">Çıkartma</string>
+    <string name="tok_editor_tool_filter">Filtre</string>
+    <string name="tok_editor_tool_cover">Kapak</string>
+    <string name="tok_editor_tool_voice">Seslendirme</string>
+    <string name="tok_editor_save_draft">Taslak olarak kaydet</string>
+    <string name="tok_editor_draft_saved">Taslak kaydedildi.</string>
+    <string name="tok_editor_draft_failed">Taslak kaydedilemedi.</string>
+    <string name="tok_editor_text_hint">Metin yaz…</string>
+    <string name="tok_editor_text_add">Metin ekle</string>
+    <string name="tok_editor_text_edit">Metni düzenle</string>
+    <string name="tok_editor_text_size">Boyut</string>
+    <string name="tok_editor_sticker_title">Çıkartma seç</string>
+    <string name="tok_editor_filter_none">Orijinal</string>
+    <string name="tok_editor_filter_warm">Sıcak</string>
+    <string name="tok_editor_filter_cool">Soğuk</string>
+    <string name="tok_editor_filter_mono">Siyah-Beyaz</string>
+    <string name="tok_editor_filter_vivid">Canlı</string>
+    <string name="tok_editor_filter_fade">Soluk</string>
+    <string name="tok_editor_cover_title">Kapak seç</string>
+    <string name="tok_editor_cover_frame">Kapak karesi</string>
+    <string name="tok_editor_cover_text_label">Kapak yazısı (isteğe bağlı)</string>
+    <string name="tok_editor_cover_text_hint">En fazla 60 karakter</string>
+    <string name="tok_editor_voice_title">Seslendirme ve ses düzeyi</string>
+    <string name="tok_editor_voice_original_vol">Orijinal ses: %%%d</string>
+    <string name="tok_editor_voice_record">Seslendirmeyi kaydet</string>
+    <string name="tok_editor_voice_stop">Kaydı durdur</string>
+    <string name="tok_editor_voice_recorded">Seslendirme hazır (%1$s)</string>
+    <string name="tok_editor_voice_remove">Seslendirmeyi sil</string>
+    <string name="tok_editor_voice_perm_needed">Seslendirme için mikrofon izni gerekli.</string>
+    <string name="tok_editor_voice_failed">Seslendirme kaydedilemedi.</string>
+    <string name="tok_editor_exporting">Video dışa aktarılıyor…</string>
+    <string name="tok_editor_export_failed">Video dışa aktarılamadı.</string>
+    <string name="tok_editor_layer_hint">Sürükle, iki parmakla ölçekle, düzenlemek için dokun</string>
+
+    <!-- Taslaklar (B9) -->
+    <string name="tok_drafts_title">Taslaklar</string>
+    <string name="tok_drafts_empty">Henüz kayıtlı taslak yok.</string>
+    <string name="tok_drafts_untitled">Adsız taslak</string>
+    <string name="tok_drafts_missing_source">Kaynak video bulunamadı</string>
+    <string name="tok_drafts_delete_title">Taslağı sil?</string>
+    <string name="tok_drafts_delete_body">Bu taslak cihazdan kalıcı olarak silinir.</string>
+    <string name="tok_drafts_edited_badge">Düzenlendi</string>
+    <string name="tok_drafts_open">Aç</string>
+
+    <!-- Ekran süresi (C3) -->
+    <string name="tok_screen_time_title">Ekran süresi</string>
+    <string name="tok_screen_time_today">Bugünkü AnimehTok kullanımı</string>
+    <string name="tok_screen_time_minutes">%d dk</string>
+    <string name="tok_screen_time_minutes_of">%1$d / %2$d dk</string>
+    <string name="tok_screen_time_daily_limit">Günlük ekran süresi sınırı</string>
+    <string name="tok_screen_time_daily_limit_desc">Günlük izleme süresi bu sınıra ulaşınca devam etmek için PIN istenir.</string>
+    <string name="tok_screen_time_break">Mola hatırlatıcısı</string>
+    <string name="tok_screen_time_break_desc">Kesintisiz izlemede seçtiğin aralıkla kısa mola uyarısı gösterir.</string>
+    <string name="tok_screen_time_every_min">Her %d dk</string>
+    <string name="tok_screen_time_pin_section">Sınır PIN kodu</string>
+    <string name="tok_screen_time_pin_set">PIN belirle</string>
+    <string name="tok_screen_time_pin_change">PIN değiştir</string>
+    <string name="tok_screen_time_pin_remove">PIN kaldır</string>
+    <string name="tok_screen_time_pin_active">4 haneli PIN etkin</string>
+    <string name="tok_screen_time_pin_inactive">PIN ayarlı değil</string>
+    <string name="tok_screen_time_pin_create_title">4 haneli PIN belirle</string>
+    <string name="tok_screen_time_pin_verify_title">PIN kodunu gir</string>
+    <string name="tok_screen_time_pin_label">4 haneli PIN</string>
+    <string name="tok_screen_time_pin_invalid">PIN tam 4 rakam olmalı.</string>
+    <string name="tok_screen_time_pin_wrong">Hatalı PIN kodu.</string>
+    <string name="tok_screen_time_gate_title">Günlük sınırına ulaştın</string>
+    <string name="tok_screen_time_gate_body">Bugün AnimehTok\'ta %1$d dakika geçirdin (sınır: %2$d dk).</string>
+    <string name="tok_screen_time_gate_unlock">Kilidi aç</string>
+    <string name="tok_screen_time_gate_continue">Bugünlük devam et</string>
+    <string name="tok_screen_time_break_title">Mola zamanı</string>
+    <string name="tok_screen_time_break_body">%d dakikadır izliyorsun. Gözlerini biraz dinlendirmek ister misin?</string>
+    <string name="tok_screen_time_break_continue">İzlemeye devam et</string>
+</resources>

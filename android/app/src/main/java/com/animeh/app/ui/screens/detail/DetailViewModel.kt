@@ -84,10 +84,17 @@ class DetailViewModel @Inject constructor(
     /** Display names, for the genre chips on this screen. */
     val labels = community.terms
 
+    private val staleness = com.animeh.app.core.Staleness(maxAgeMillis = 2 * 60 * 1000L)
+
     init {
         load()
         observeLibrary()
         loadReviews()
+        staleness.loaded()
+
+        viewModelScope.launch {
+            com.animeh.app.core.DataChanges.events.collect { staleness.invalidate() }
+        }
 
         // Normally already loaded by the home screen; this covers the page
         // being opened straight from a link or a notification.
@@ -341,6 +348,19 @@ class DetailViewModel @Inject constructor(
 
         return candidates.firstOrNull { it.progress?.completed != true }
             ?: candidates.firstOrNull()
+    }
+
+    /**
+     * Back on the page — usually from the player. The episode just watched
+     * gets its tick and its bar, and an episode added meanwhile appears.
+     * The work itself is not refetched: the episode list is what moves.
+     */
+    fun onResumed() {
+        if (!staleness.isStale) return
+        staleness.loaded()
+
+        val work = (_state.value.work as? UiState.Success)?.data ?: return load()
+        loadEpisodes(if (work.seasons.isEmpty()) 0 else _state.value.selectedSeason)
     }
 
     private fun loadEpisodes(season: Int) {

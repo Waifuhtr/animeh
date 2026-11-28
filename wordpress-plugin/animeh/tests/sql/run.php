@@ -28,6 +28,7 @@ require __DIR__ . '/wpdb-sqlite.php';
 use Animeh\Rest\ShortsController;
 use Animeh\Storage\CatalogSchema;
 use Animeh\Storage\LeaderboardRepository;
+use Animeh\Storage\NotificationQueue;
 use Animeh\Storage\ShortsRepository;
 use Animeh\Storage\ShortsSchema;
 use Animeh\Storage\UserDataRepository;
@@ -56,6 +57,19 @@ function step( string $name, callable $body ): void {
 }
 
 /** Assert two values match, saying what they were when they do not. */
+function animeh_ssa_encode( string $bytes ): string {
+	$out = '';
+	for ( $i = 0, $n = strlen( $bytes ); $i < $n; $i += 3 ) {
+		$chunk = substr( $bytes, $i, 3 );
+		$b     = array_map( 'ord', str_split( str_pad( $chunk, 3, "\0" ) ) );
+		$c     = array( $b[0] >> 2, ( ( $b[0] & 3 ) << 4 ) | ( $b[1] >> 4 ), ( ( $b[1] & 15 ) << 2 ) | ( $b[2] >> 6 ), $b[2] & 63 );
+		for ( $j = 0; $j <= strlen( $chunk ); $j++ ) {
+			$out .= chr( $c[ $j ] + 33 );
+		}
+	}
+	return implode( "\n", str_split( $out, 80 ) );
+}
+
 function same( $want, $got, string $what ): void {
 	if ( $want !== $got ) {
 		throw new RuntimeException(
@@ -659,6 +673,298 @@ step(
 
 		same( array( 'anime-a', 'anime-b' ), $by_kind[ CatalogSchema::KIND_ANIME ], 'anime yapımları' );
 		same( array( 'manga-c' ), $by_kind[ CatalogSchema::KIND_MANGA ] ?? array(), 'manga yapımı' );
+	}
+);
+
+echo "\nAltyazı fontları — eklendiği anda toplanıyor\n";
+
+$GLOBALS['__delta'] = array();
+$GLOBALS['wpdb']    = new FakeWpdb();
+\Animeh\Storage\Schema::install();
+$font_statements = $GLOBALS['__delta'];
+$GLOBALS['wpdb'] = $sql;
+foreach ( $font_statements as $statement ) {
+	$sql->create( $statement );
+}
+
+// A real font to carry: the system's Liberation files, when present. Not
+// committed — the test proves the round trip, any real TrueType file will do.
+$mono  = '/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf';
+$serif = '/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf';
+
+step(
+	'gömülü font kaydediliyor, Google Fonts\'taki indiriliyor, kalanı eksik listesine',
+	static function () use ( $mono, $serif ): void {
+		if ( ! is_readable( $mono ) || ! is_readable( $serif ) ) {
+			echo "       (atlandı: Liberation fontları yok)\n";
+			return;
+		}
+		@mkdir( '/tmp/uploads/animeh-fonts', 0777, true );
+		$GLOBALS['__options'] = array();
+		$GLOBALS['__transients'] = array();
+
+		animeh_http_reset();
+		// "Liberation Serif" stands in for a Google family: the fetcher asks
+		// ofl/ first, and the file it gets names itself what was asked for.
+		animeh_http_reply(
+			'/ofl/liberationserif/METADATA.pb',
+			200,
+			"name: \"Liberation Serif\"\nlicense: \"OFL\"\nfonts {\n  style: \"normal\"\n  weight: 400\n  filename: \"LiberationSerif-Bold.ttf\"\n}\n"
+		);
+		animeh_http_reply( '/ofl/liberationserif/LiberationSerif-Bold.ttf', 200, (string) file_get_contents( $serif ) );
+		foreach ( array( 'ofl', 'apache', 'ufl' ) as $dir ) {
+			animeh_http_reply( '/' . $dir . '/animehyokboylebirfont/', 404, 'Not Found' );
+		}
+		// The second source answers too, and does not have it either.
+		animeh_http_reply( 'fontsquirrel.com/api/fontlist/all', 200, array( array( 'family_name' => 'Bebas Neue', 'family_urlname' => 'bebas-neue' ) ) );
+
+		$script = "[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\n"
+			. "Format: Name, Fontname, Fontsize, PrimaryColour, Bold, Italic\n"
+			. "Style: Default,Liberation Mono,40,&H00FFFFFF,0,0\n"
+			. "Style: Tabela,Liberation Serif,30,&H00FFFFFF,0,0\n\n"
+			. "[Fonts]\nfontname: LiberationMono_0.ttf\n" . animeh_ssa_encode( (string) file_get_contents( $mono ) ) . "\n\n"
+			. "[Events]\nFormat: Layer, Start, End, Style, Text\n"
+			. "Dialogue: 0,0:00:01.00,0:00:02.00,Tabela,{\\fnAnimeh Yok Boyle Bir Font}merhaba\n";
+
+		$report = \Animeh\Storage\SubtitleFonts::process( $script, 1 );
+
+		same( array( 'Animeh Yok Boyle Bir Font', 'Liberation Mono', 'Liberation Serif' ), $report['families'], 'aileler' );
+		same( array( 'Liberation Mono' ), $report['embedded'], 'gömülü' );
+		same( array( 'Liberation Mono' ), $report['present'], 'zaten var' );
+		same( array( 'Liberation Serif' ), $report['fetched'], 'indirilen' );
+		same( array( 'Animeh Yok Boyle Bir Font' ), $report['missing'], 'eksik' );
+
+		same( 2, count( \Animeh\Storage\FontRepository::all() ), 'kütüphanedeki font sayısı' );
+		same( true, null !== \Animeh\Storage\FontRepository::resolve( 'Liberation Serif' ), 'indirilen font çözülüyor' );
+		same(
+			array( 'Animeh Yok Boyle Bir Font' ),
+			array_map( static fn( array $row ): string => $row['family'], \Animeh\Storage\WantedFonts::all() ),
+			'eksik listesi'
+		);
+
+		// Asked again: nothing downloaded twice, the miss is remembered.
+		animeh_http_reset();
+		$again = \Animeh\Storage\SubtitleFonts::process( $script, 1 );
+		same( array( 'Animeh Yok Boyle Bir Font' ), $again['missing'], 'ikinci kez eksik' );
+		same( array(), animeh_http_log(), 'ikinci kez ağa çıkılmadı' );
+	}
+);
+
+step(
+	'Google Fonts\'ta olmayan Font Squirrel zip\'inden alınıyor',
+	static function () use ( $mono ): void {
+		if ( ! is_readable( $mono ) || ! class_exists( 'ZipArchive' ) ) {
+			echo "       (atlandı: Liberation fontları ya da ZipArchive yok)\n";
+			return;
+		}
+		$GLOBALS['__transients'] = array();
+		$path = (string) tempnam( sys_get_temp_dir(), 'zip' );
+		$zip  = new ZipArchive();
+		$zip->open( $path, ZipArchive::OVERWRITE );
+		$zip->addFromString( 'OFL.txt', 'lisans' );
+		$zip->addFromString( '../kotu/LiberationMono-Italic.ttf', 'font değil' );
+		$zip->addFromString( 'LiberationMono-Regular.ttf', (string) file_get_contents( $mono ) );
+		$zip->close();
+		$archive = (string) file_get_contents( $path );
+		unlink( $path );
+
+		animeh_http_reset();
+		foreach ( array( 'ofl', 'apache', 'ufl' ) as $dir ) {
+			animeh_http_reply( '/' . $dir . '/liberationmono/', 404, 'Not Found' );
+		}
+		animeh_http_reply( 'fontsquirrel.com/api/fontlist/all', 200, array( array( 'family_name' => 'Liberation Mono', 'family_urlname' => 'liberation-mono' ) ) );
+		animeh_http_reply( 'fontsquirrel.com/fonts/download/liberation-mono', 302, $archive );
+
+		$result = \Animeh\Storage\FontFetcher::fetch( 'Liberation Mono', 1 );
+
+		same( 'fetched', $result['status'], 'durum' );
+		same( 'fontsquirrel', $result['source'] ?? '', 'kaynak' );
+		same( 'LiberationMono-Regular.ttf', \Animeh\Storage\FontFetcher::pick_from_zip( $archive, 'Liberation Mono' )['name'] ?? '', 'seçilen dosya' );
+	}
+);
+
+step(
+	'adı tutmayan indirme kütüphaneye girmiyor',
+	static function () use ( $mono ): void {
+		if ( ! is_readable( $mono ) ) {
+			echo "       (atlandı: Liberation fontları yok)\n";
+			return;
+		}
+		$GLOBALS['__transients'] = array();
+		animeh_http_reset();
+		animeh_http_reply( '/ofl/sahteaile/METADATA.pb', 200, "name: \"Sahte Aile\"\nfonts {\n  filename: \"Sahte.ttf\"\n}\n" );
+		animeh_http_reply( '/ofl/sahteaile/Sahte.ttf', 200, (string) file_get_contents( $mono ) );
+		$before = count( \Animeh\Storage\FontRepository::all() );
+
+		$result = \Animeh\Storage\FontFetcher::fetch( 'Sahte Aile', 1 );
+
+		same( 'error', $result['status'], 'durum' );
+		same( $before, count( \Animeh\Storage\FontRepository::all() ), 'font sayısı' );
+	}
+);
+
+// --- The notification queue -------------------------------------------
+
+step(
+	'kuyruk her satırı bir kez sahipleniyor',
+	static function (): void {
+		$queue = new \Animeh\Storage\NotificationQueue();
+
+		$queued = $queue->push( array( 7, 7, 9, 0 ), 'like', 'Başlık', 'Gövde', array( 'short_id' => '12' ) );
+		same( 2, $queued, 'kuyruğa yazılan satır' );
+
+		$first = $queue->claim_once( 10 );
+		same( 2, count( $first ), 'ilk sahiplenme' );
+		same( '7', (string) $first[0]->to_user, 'ilk alıcı' );
+		same( '9', (string) $first[1]->to_user, 'ikinci alıcı' );
+
+		$second = $queue->claim_once( 10 );
+		same( 0, count( $second ), 'ikinci sahiplenme boş' );
+
+		same( 1, (int) $first[0]->attempts, 'deneme sayacı' );
+	}
+);
+
+step(
+	'kuyruk yazarken ağa çıkmıyor',
+	static function (): void {
+		animeh_http_reset();
+		global $wpdb;
+		$wpdb->query( 'DELETE FROM ' . ShortsSchema::notify_queue() ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+		$queued = ( new NotificationQueue() )->push( array( 11, 12, 13 ), 'comment', 'Yeni yorum', 'Birisi yorum yaptı', array( 'short_id' => '5' ) );
+
+		same( 3, $queued, 'kuyruğa yazılan satır' );
+		same( array(), animeh_http_log(), 'push sırasında ağa çıkılmadı' );
+	}
+);
+
+step(
+	'üç denemeden sonra satır kuyruktan düşüyor',
+	static function (): void {
+		global $wpdb;
+
+		$queue = new NotificationQueue();
+		$wpdb->query( 'DELETE FROM ' . ShortsSchema::notify_queue() ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$queue->push( array( 21 ), 'like', 'Başlık', 'Gövde' );
+
+		$queue->drain( 10 );
+		$queue->drain( 10 );
+		same( 1, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . ShortsSchema::notify_queue() ), 'iki denemeden sonra hâlâ kuyrukta' );
+
+		$queue->drain( 10 );
+		same( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . ShortsSchema::notify_queue() ), 'üçüncü denemeden sonra düştü' );
+	}
+);
+
+step(
+	'bütçe dolunca kalan satırlar kuyruğa dönüyor',
+	static function (): void {
+		global $wpdb;
+
+		$ticks = 0;
+		$queue = new NotificationQueue(
+			static function () use ( &$ticks ): float {
+				++$ticks;
+
+				// Deadline, then one row in time, then out of time.
+				return 3 === $ticks ? 1000.0 : 0.0;
+			}
+		);
+
+		$wpdb->query( 'DELETE FROM ' . ShortsSchema::notify_queue() ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$queue->push( array( 31, 32, 33 ), 'follow', 'Yeni takipçi', 'Seni takip etti' );
+		same( 0, $queue->drain( 10, 1 ), 'bütçe bitince gönderim yok' );
+
+		$rows = $wpdb->get_results( 'SELECT * FROM ' . ShortsSchema::notify_queue() . ' ORDER BY id ASC' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		same( 3, count( $rows ), 'satırların hepsi duruyor' );
+		same( 1, (int) $rows[0]->attempts, 'ulaşılan satır bir kez denendi' );
+
+		foreach ( array( 1, 2 ) as $index ) {
+			same( 0, (int) $rows[ $index ]->attempts, 'ulaşılmayan satırın denemesi geri alındı' );
+			same( null, $rows[ $index ]->claimed_at, 'ulaşılmayan satır sahipsiz bırakıldı' );
+		}
+	}
+);
+
+echo "\nŞema 4 — yeni tablolar ve silme zinciri\n";
+
+step(
+	'şema 4 tabloları kurulu',
+	static function (): void {
+		global $wpdb;
+
+		$tables = array(
+			ShortsSchema::reposts(),
+			ShortsSchema::collections(),
+			ShortsSchema::collection_items(),
+			ShortsSchema::playlists(),
+			ShortsSchema::playlist_items(),
+			ShortsSchema::blocks(),
+			ShortsSchema::reports(),
+			ShortsSchema::mentions(),
+			ShortsSchema::comment_dislikes(),
+			ShortsSchema::profile_views(),
+		);
+
+		foreach ( $tables as $table ) {
+			$wpdb->get_var( 'SELECT COUNT(*) FROM ' . $table ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		}
+	}
+);
+
+step(
+	'video silinince ona bağlı satırlar da gidiyor',
+	static function (): void {
+		global $wpdb;
+
+		$repo  = new ShortsRepository();
+		$owner = 401;
+		$other = 402;
+		$short = $repo->create(
+			array(
+				'user_id'     => $owner,
+				'slug'        => 'silinecek-video',
+				'description' => 'silinecek',
+				'storage_key' => 'shorts/silinecek.mp4',
+				'published'   => 1,
+			)
+		);
+
+		$stitched = $repo->create(
+			array(
+				'user_id'     => $other,
+				'slug'        => 'dikilen-video',
+				'description' => 'dikilen',
+				'storage_key' => 'shorts/dikilen.mp4',
+				'published'   => 1,
+			)
+		);
+
+		$wpdb->query( 'UPDATE ' . ShortsSchema::shorts() . ' SET stitch_of = ' . (int) $short . ' WHERE id = ' . (int) $stitched ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+		$table = static fn( string $name ): string => $name;
+
+		$wpdb->insert( $table( ShortsSchema::reposts() ), array( 'short_id' => $short, 'user_id' => $other ) );
+		$wpdb->insert( $table( ShortsSchema::mentions() ), array( 'short_id' => $short, 'comment_id' => 0, 'user_id' => $other ) );
+		$wpdb->insert( $table( ShortsSchema::reports() ), array( 'reporter_id' => $other, 'target_kind' => 'short', 'target_id' => $short, 'reason' => 'spam' ) );
+
+		$collection = $wpdb->insert( $table( ShortsSchema::collections() ), array( 'user_id' => $other, 'name' => 'kaydedilenler', 'is_public' => 0 ) );
+		$collection_id = (int) $wpdb->insert_id;
+		$wpdb->insert( $table( ShortsSchema::collection_items() ), array( 'collection_id' => $collection_id, 'short_id' => $short ) );
+
+		$playlist = $wpdb->insert( $table( ShortsSchema::playlists() ), array( 'user_id' => $other, 'name' => 'liste' ) );
+		$playlist_id = (int) $wpdb->insert_id;
+		$wpdb->insert( $table( ShortsSchema::playlist_items() ), array( 'playlist_id' => $playlist_id, 'short_id' => $short, 'position' => 0 ) );
+
+		$repo->delete( $short );
+
+		same( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . ShortsSchema::reposts() . ' WHERE short_id = ' . (int) $short ), 'yeniden paylaşım satırı silindi' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		same( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . ShortsSchema::mentions() . ' WHERE short_id = ' . (int) $short ), 'bahsetme satırı silindi' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		same( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . ShortsSchema::reports() . " WHERE target_kind = 'short' AND target_id = " . (int) $short ), 'rapor satırı silindi' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		same( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . ShortsSchema::collection_items() . ' WHERE short_id = ' . (int) $short ), 'koleksiyon satırı silindi' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		same( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . ShortsSchema::playlist_items() . ' WHERE short_id = ' . (int) $short ), 'oynatma listesi satırı silindi' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		same( 0, (int) $wpdb->get_var( 'SELECT stitch_of FROM ' . ShortsSchema::shorts() . ' WHERE id = ' . (int) $stitched ), 'diken videonun bağı koptu' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 	}
 );
 

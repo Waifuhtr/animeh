@@ -129,6 +129,28 @@ Eşleştirme **dosya adına göre değil aile adına göre** yapılır: `DejaVuS
 dosyasının ailesi "DejaVu Sans"tır ve altyazı onu böyle ister. Yüklenen fontun
 ailesi aranan aile değilse panel bunu açıkça söyler — sessizce kabul etmez.
 
+### Altyazı eklendiği anda fontlar (0.6.8)
+
+Eskiden eksik bir font ancak biri bölümü oynatınca fark ediliyordu. Artık
+`POST /admin/episodes/{id}/sources` bir ASS/SSA altyazı kaydettiğinde sunucu
+dosyayı okuyor (B2'den `get_object` ya da dış adresten `wp_safe_remote_get`)
+ve `SubtitleFonts::process()` her aile için sırayla:
+
+1. kütüphanede varsa geçer,
+2. altyazının `[Fonts]` bölümüne gömülüyse (SSA kodlaması, `AssScript::embedded_fonts`) çözüp kaydeder,
+3. Google Fonts deposunda (`raw.githubusercontent.com/google/fonts/main/{ofl,apache,ufl}/<slug>/METADATA.pb`) **birebir aynı adla** varsa düz 400 dosyasını indirir,
+4. yoksa Font Squirrel'da (`/api/fontlist/all`, haftalık önbellek; `/fonts/download/<urlname>` zip'i bellekte açılır) arar,
+5. hiçbirinde yoksa hemen `WantedFonts` listesine yazar.
+
+İndirilen dosyanın kendi `name` tablosu istenen aileyi söylemiyorsa kaydedilmez
+(benzer font yerine konmaz kuralı aynen geçerli). Yalnızca dağıtımı serbest
+lisanslı bu iki kaynak kullanılır; dafont benzeri siteler kazınmaz. İki
+kaynakta da olmayan aile 3 gün tekrar sorulmaz (`animeh_gf_miss_*`). Altyazı
+başına 25 sn bütçe; kalan aileler listeye düşer. Yanıt `fonts` raporunu taşır
+(`families/present/embedded/fetched/missing`), uygulama bunu uyarı kartı olarak
+gösterir. `POST /fonts/wanted/fetch` listeyi elle yeniden aratır (panel ve
+uygulamada düğme). Kapatmak: `add_filter( 'animeh_font_autofetch', '__return_false' )`.
+
 ## Hız kısıtlama proxy'si
 
 `admin-post.php?action=animeh_media_proxy`. REST değil, çünkü REST katmanı

@@ -445,6 +445,9 @@ data class EpisodeEditState(
     val uploadProgress: Float? = null,
     val error: AppError? = null,
     val saved: Boolean = false,
+    /** What happened to the last subtitle's fonts; shown until dismissed. */
+    val fontNotice: String? = null,
+    val fontWarning: Boolean = false,
 )
 
 @HiltViewModel
@@ -529,10 +532,14 @@ class AdminEpisodeEditViewModel @Inject constructor(
                         ),
                     )
 
+                    val report = (attached as? AppResult.Success)?.data
+
                     _state.update {
                         it.copy(
                             uploadProgress = null,
                             error = (attached as? AppResult.Failure)?.error,
+                            fontNotice = report?.let(FontNotice::describe) ?: it.fontNotice,
+                            fontWarning = report?.let(FontNotice::isWarning) ?: it.fontWarning,
                         )
                     }
 
@@ -544,6 +551,10 @@ class AdminEpisodeEditViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun dismissFontNotice() {
+        _state.update { it.copy(fontNotice = null, fontWarning = false) }
     }
 
     fun deleteSource(id: Long) {
@@ -1115,6 +1126,26 @@ class AdminFontsViewModel @Inject constructor(
     fun delete(id: Long) {
         viewModelScope.launch {
             repository.deleteFont(id)
+            load()
+        }
+    }
+
+    private val _searching = MutableStateFlow(false)
+    val searching: StateFlow<Boolean> = _searching.asStateFlow()
+
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    /** Search Google Fonts and Font Squirrel for every missing family. */
+    fun fetchMissing() {
+        if (_searching.value) return
+        viewModelScope.launch {
+            _searching.value = true
+            _notice.value = when (val result = repository.fetchWantedFonts()) {
+                is AppResult.Success -> FontNotice.describe(result.data)
+                is AppResult.Failure -> result.error.technical ?: "Font arşivlerine ulaşılamadı."
+            }
+            _searching.value = false
             load()
         }
     }

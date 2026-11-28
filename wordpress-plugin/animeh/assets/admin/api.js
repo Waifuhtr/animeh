@@ -91,6 +91,11 @@ export class Api {
     return this.request(`/fonts/wanted${query}`, { method: 'DELETE' })
   }
 
+  /** Look every missing family up on Google Fonts. */
+  fetchWantedFonts() {
+    return this.request('/fonts/wanted/fetch', { method: 'POST' })
+  }
+
   /**
    * Look up one family. Resolves to null when the backend does not have it,
    * because "not registered" is an ordinary answer here, not a failure.

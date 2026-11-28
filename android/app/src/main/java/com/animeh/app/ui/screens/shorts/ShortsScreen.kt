@@ -1,5 +1,28 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.animeh.app.ui.screens.shorts
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -44,6 +67,26 @@ import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.animeh.app.R
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.withLink
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import com.animeh.app.ui.screens.shorts.feed.TokCommentsSheet
+import com.animeh.app.ui.screens.shorts.feed.TokGesture
+import com.animeh.app.ui.screens.shorts.feed.TokGestureArbiter
+import com.animeh.app.ui.screens.shorts.feed.TokLongPressSheet
+import com.animeh.app.ui.screens.shorts.feed.TokReportSheet
+import com.animeh.app.ui.screens.shorts.profile.TokSaveToCollectionSheet
+import com.animeh.app.ui.screens.shorts.feed.TokMenuRow
+import com.animeh.app.ui.screens.shorts.feed.TokMenuAction
+import com.animeh.app.ui.screens.shorts.feed.GhostVideoScreen
+import com.animeh.app.ui.screens.shorts.feed.shortLink
+import com.animeh.app.ui.screens.shorts.feed.collapseCaption
+import com.animeh.app.ui.screens.shorts.feed.nextPageOnEnded
+import com.animeh.app.ui.screens.shorts.feed.shouldShowProgress
+import com.animeh.app.ui.screens.shorts.feed.tokAgo
+import com.animeh.app.ui.screens.shorts.theme.TokColors
+import com.animeh.app.ui.screens.shorts.theme.TokDims
 import com.animeh.app.data.remote.dto.ShortCommentDto
 import com.animeh.app.data.remote.dto.ShortDto
 import com.animeh.app.data.repository.ShortsRepository
@@ -71,18 +114,26 @@ fun ShortsScreen(
     onOpenTag: (String) -> Unit,
     onOpenSound: (Long) -> Unit,
     onOpenCreator: (Long) -> Unit,
-    onUpload: () -> Unit,
     onSearch: () -> Unit,
-    onNotifications: () -> Unit,
+    onExplore: () -> Unit = onSearch,
+    /** Bumped by the shell when Home is pressed while already on Home. */
+    homeReselect: Int = 0,
+    /** When set, the feed is pinned to this tab and the tab row is hidden. */
+    fixedTab: String? = null,
+    /** A /tok/ link whose video is gone: where "Akışa dön" goes. */
+    onGhostFeed: () -> Unit = onBack,
+    /** "Stitch" in the long-press menu: open the studio on this video. */
+    onStitch: ((Long) -> Unit)? = null,
     viewModel: ShortsViewModel = hiltViewModel(),
-    bell: ShortNotificationsViewModel = hiltViewModel(),
 ) {
     // The app's own client, so media reuses the pool and the TLS session the
     // feed request itself just opened rather than starting from nothing.
     val httpClient = viewModel.httpClient
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val playback by viewModel.playback.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     // Everything about how fast a swipe reaches its first frame is in here.
     val engine = remember(httpClient) { ShortsPlayer(context, httpClient) }
@@ -91,7 +142,60 @@ fun ShortsScreen(
         onDispose { engine.release() }
     }
 
-    val pagerState = rememberPagerState(pageCount = { state.items.size })
+    LaunchedEffect(fixedTab) {
+        if (fixedTab != null && state.tab != fixedTab) viewModel.setTab(fixedTab)
+    }
+
+    // Leaving the app — home button, a call, the screen going off — stops the
+    // sound with the picture. Coming back resumes only what was playing, so a
+    // video the viewer paused stays paused.
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, engine) {
+        var resumeOnReturn = false
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                    resumeOnReturn = engine.exo.playWhenReady
+                    engine.exo.playWhenReady = false
+                    viewModel.flushWatchEvents()
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    if (resumeOnReturn) engine.exo.playWhenReady = true
+                    resumeOnReturn = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val pagerState = rememberPagerState(initialPage = state.startPage, pageCount = { state.items.size })
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+
+    // Speed and data saver follow the long-press menu's settings.
+    LaunchedEffect(engine, playback.speed) { engine.setSpeed(playback.speed) }
+    LaunchedEffect(engine, playback.dataSaver) { engine.setDataSaver(playback.dataSaver) }
+
+    // Auto-scroll: the end of a video moves the pager on instead of looping.
+    val currentPlayback by rememberUpdatedState(playback)
+    DisposableEffect(engine, pagerState) {
+        engine.onEnded = {
+            nextPageOnEnded(currentPlayback, pagerState.currentPage, pagerState.pageCount)?.let { next ->
+                scope.launch { pagerState.animateScrollToPage(next) }
+            }
+        }
+        onDispose { engine.onEnded = null }
+    }
+    LaunchedEffect(engine, playback.autoScroll) { engine.autoAdvance = playback.autoScroll }
+
+    // Home pressed again while on Home: back to the top, fresh list.
+    LaunchedEffect(homeReselect) {
+        if (homeReselect > 0) {
+            if (pagerState.pageCount > 0) pagerState.scrollToPage(0)
+            viewModel.refresh()
+        }
+    }
 
     // The playlist follows the list. Keyed on the ids rather than the whole
     // list because a like arrives as a new ShortDto for one row, and rebuilding
@@ -102,20 +206,27 @@ fun ShortsScreen(
         engine.setFeed(state.items.map { it.videoUrl }, pagerState.currentPage)
     }
 
+    // Which video the pager is on, so leaving it can be written down as a
+    // watch event (plan C1) — read from the player before it moves on.
+    val watching = remember { longArrayOf(0L) }
+
     LaunchedEffect(pagerState.currentPage, ids) {
         val page = pagerState.currentPage
+        val nowId = state.items.getOrNull(page)?.id ?: 0L
+
+        if (watching[0] != 0L && watching[0] != nowId) {
+            val (watchedMs, durationMs) = engine.watchedNow()
+            viewModel.recordWatch(watching[0], watchedMs, durationMs, engine.loops)
+        }
+        watching[0] = nowId
 
         engine.playPage(page)
 
-        // The ones after this one, pulled down while this one plays. ExoPlayer
-        // buffers into the next item by itself; this is what keeps a fast
-        // scroll ahead of the thumb rather than only a steady one.
+        // The ones after this one, pulled down while this one plays.
         engine.warm(state.items.drop(page + 1).map { it.videoUrl })
 
         // And their covers, which are what the next page shows until its
-        // first frame lands. Without this the cover itself was only asked for
-        // when the page was composed — mid-swipe — so a fast swipe showed
-        // black, then the cover, then the video.
+        // first frame lands.
         state.items.drop(page + 1).take(COVER_PREFETCH).forEach { next ->
             if (next.coverUrl.isNotBlank()) {
                 context.imageLoader.enqueue(
@@ -128,9 +239,7 @@ fun ShortsScreen(
         viewModel.loadMoreIfNeeded(page)
     }
 
-    // Why nothing is playing, when nothing is playing. Named apart from the
-    // feed's own `failure` below: one is the list not arriving, the other is a
-    // video that arrived and would not play.
+    // Why nothing is playing, when nothing is playing.
     val playbackError by engine.failure.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.message) {
@@ -141,20 +250,44 @@ fun ShortsScreen(
     }
 
     var commentsFor by remember { mutableStateOf<ShortDto?>(null) }
+    var menuFor by remember { mutableStateOf<ShortDto?>(null) }
+    var confirmDelete by remember { mutableStateOf<ShortDto?>(null) }
+    var reportFor by remember { mutableStateOf<ShortDto?>(null) }
+    var collectionFor by remember { mutableStateOf<ShortDto?>(null) }
+    // Clean screen is per video and forgotten when the feed is left.
+    var cleanIds by remember { mutableStateOf(emptySet<Long>()) }
+    // A held edge (2x) or a scrub keeps the pager from moving under the thumb.
+    var pagerLocked by remember { mutableStateOf(false) }
 
-    // Pulled out so the branch below reads without a null assertion; the app
-    // has none anywhere else and this is not the place to start.
+    // The menu pauses the video while it is up and resumes it after — but
+    // only if it was playing when the menu opened.
+    LaunchedEffect(menuFor != null) {
+        if (menuFor != null) {
+            val wasPlaying = engine.exo.playWhenReady
+            engine.exo.playWhenReady = false
+            try {
+                snapshotFlow { menuFor }.first { it == null }
+            } finally {
+                if (wasPlaying) engine.exo.playWhenReady = true
+            }
+        }
+    }
+
     val failure = state.error
+    val currentClean = state.items.getOrNull(pagerState.currentPage)?.id in cleanIds
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = Color.Black,
+        contentWindowInsets = WindowInsets.statusBars,
     ) { padding ->
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             when {
                 state.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                     CircularProgressIndicator(color = Color.White)
                 }
+
+                state.notFound -> GhostVideoScreen(onFeed = onGhostFeed)
 
                 failure != null -> ErrorState(
                     error = failure,
@@ -164,8 +297,11 @@ fun ShortsScreen(
 
                 state.isEmpty -> EmptyState(
                     message = stringResource(
-                        if (state.tab == ShortsRepository.TAB_FOLLOWING) R.string.tok_empty_following
-                        else R.string.tok_empty
+                        when (state.tab) {
+                            ShortsRepository.TAB_FOLLOWING -> R.string.tok_empty_following
+                            ShortsRepository.TAB_FRIENDS -> R.string.tok_empty_friends
+                            else -> R.string.tok_empty
+                        }
                     ),
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -173,6 +309,7 @@ fun ShortsScreen(
                 else -> VerticalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
+                    userScrollEnabled = !pagerLocked,
                     key = { index -> state.items.getOrNull(index)?.id ?: index },
                 ) { page ->
                     val short = state.items.getOrNull(page) ?: return@VerticalPager
@@ -181,22 +318,26 @@ fun ShortsScreen(
                         short = short,
                         active = page == pagerState.currentPage,
                         player = engine.exo,
+                        clean = short.id in cleanIds,
                         onLike = { viewModel.toggleLike(short) },
-                        onSave = { viewModel.toggleSave(short) },
                         onFollow = { viewModel.toggleFollow(short) },
+                        onSave = { viewModel.toggleSave(short) },
                         onComments = { commentsFor = short },
                         onTag = onOpenTag,
                         onSound = onOpenSound,
                         onCreator = onOpenCreator,
-                        onDelete = { viewModel.delete(short) },
+                        onMenu = { menuFor = short },
+                        onExitClean = { cleanIds = cleanIds - short.id },
+                        onFastHold = { holding ->
+                            pagerLocked = holding
+                            engine.setSpeed(if (holding) FAST_HOLD_SPEED else currentPlayback.speed)
+                        },
+                        onScrubbing = { pagerLocked = it },
                     )
                 }
             }
 
             playbackError?.let { reason ->
-                // Over the video rather than instead of it: the cover is still
-                // there underneath, and a feed that blanks itself on one bad
-                // video is worse than one that says which video is bad.
                 Column(
                     Modifier
                         .align(Alignment.Center)
@@ -206,69 +347,185 @@ fun ShortsScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
-                        Icons.Filled.ErrorOutline,
+                        TokIcons.Alert,
                         contentDescription = null,
                         tint = StatusError,
                         modifier = Modifier.size(30.dp),
                     )
-
                     Spacer(Modifier.height(8.dp))
-
                     Text(reason, color = Color.White, fontSize = 14.sp)
-
                     Spacer(Modifier.height(6.dp))
-
                     TextButton(onClick = engine::retry) {
                         Text(stringResource(R.string.retry), color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
 
-            TopBar(
-                tab = state.tab,
-                onTab = viewModel::setTab,
-                onBack = onBack,
-                onSearch = onSearch,
-                onUpload = onUpload,
-                onNotifications = onNotifications,
-                unread = bell.state.collectAsStateWithLifecycle().value.unread,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
-            )
+            if (!currentClean) {
+                TopBar(
+                    tab = state.tab,
+                    showTabs = fixedTab == null && !state.fixed,
+                    showTitle = !state.fixed,
+                    onTab = viewModel::setTab,
+                    onExplore = onExplore,
+                    onBack = onBack,
+                    onSearch = onSearch,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
+                )
+            }
         }
     }
 
     commentsFor?.let { short ->
-        CommentsSheet(
+        TokCommentsSheet(
             short = short,
             onDismiss = { commentsFor = null },
             onCounted = { viewModel.setCommentCount(short.id, it) },
+            onCreator = { id -> commentsFor = null; onOpenCreator(id) },
+        )
+    }
+
+    menuFor?.let { short ->
+        TokLongPressSheet(
+            short = short,
+            prefs = playback,
+            onDismiss = { menuFor = null },
+            onFavorite = { viewModel.toggleSave(short) },
+            onSpeed = viewModel::setSpeed,
+            onClean = { cleanIds = cleanIds + short.id },
+            onAutoScroll = viewModel::setAutoScroll,
+            onDataSaver = viewModel::setDataSaver,
+            extraActions = buildList {
+                if (short.allowDownload || short.isMine) {
+                    add(
+                        TokMenuAction(
+                            icon = TokIcons.Download,
+                            label = stringResource(R.string.tok_menu_save_video),
+                            onClick = { viewModel.saveToDevice(short) },
+                        )
+                    )
+                }
+                if (!short.isMine && short.privacy == ShortsRepository.PRIVACY_EVERYONE) {
+                    add(
+                        TokMenuAction(
+                            icon = TokIcons.Repost,
+                            label = stringResource(if (short.reposted) R.string.tok_menu_unrepost else R.string.tok_menu_repost),
+                            tint = if (short.reposted) TokColors.Saved else Color.White,
+                            onClick = { viewModel.toggleRepost(short) },
+                        )
+                    )
+                }
+                if (onStitch != null && (short.allowStitch || short.isMine)) {
+                    add(
+                        TokMenuAction(
+                            icon = TokIcons.Clapper,
+                            label = stringResource(R.string.tok_menu_stitch),
+                            onClick = { menuFor = null; onStitch(short.id) },
+                        )
+                    )
+                }
+                add(
+                    TokMenuAction(
+                        icon = TokIcons.Videos,
+                        label = stringResource(R.string.tok_menu_add_collection),
+                        onClick = { menuFor = null; collectionFor = short },
+                    )
+                )
+                if (short.slug.isNotBlank()) {
+                    val copied = stringResource(R.string.tok_link_copied)
+                    add(
+                        TokMenuAction(
+                            icon = TokIcons.Link,
+                            label = stringResource(R.string.tok_menu_copy_link),
+                            onClick = {
+                                clipboard.setText(
+                                    androidx.compose.ui.text.AnnotatedString(
+                                        shortLink(com.animeh.app.BuildConfig.LINK_HOST, short.slug)
+                                    )
+                                )
+                                scope.launch { snackbar.showSnackbar(copied) }
+                            },
+                        )
+                    )
+                }
+            },
+            extraRows = if (short.isMine) {
+                listOf(
+                    TokMenuRow(
+                        label = stringResource(R.string.tok_delete),
+                        danger = true,
+                        onClick = { confirmDelete = short },
+                    )
+                )
+            } else listOf(
+                TokMenuRow(
+                    label = stringResource(R.string.tok_menu_not_interested),
+                    onClick = { viewModel.notInterested(short) },
+                ),
+                TokMenuRow(
+                    label = stringResource(R.string.tok_menu_report),
+                    danger = true,
+                    onClick = { reportFor = short },
+                ),
+            ),
+        )
+    }
+
+    reportFor?.let { short ->
+        TokReportSheet(
+            onDismiss = { reportFor = null },
+            onReason = { reason -> viewModel.report(short, reason) },
+        )
+    }
+
+    collectionFor?.let { short ->
+        TokSaveToCollectionSheet(shortId = short.id, onDismiss = { collectionFor = null })
+    }
+
+    confirmDelete?.let { short ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text(stringResource(R.string.tok_delete)) },
+            text = { Text(stringResource(R.string.tok_delete_confirm)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = null
+                        viewModel.delete(short)
+                    }
+                ) { Text(stringResource(R.string.delete), color = StatusError) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = null }) { Text(stringResource(R.string.cancel)) }
+            },
         )
     }
 }
 
+/** The speed a held screen edge plays at. */
+private const val FAST_HOLD_SPEED = 2f
+
 /**
- * The two feeds and the way out.
- *
- * Drawn over the video rather than in a Scaffold's top bar: the video is the
- * screen, and a bar with its own background would cut a strip off it.
+ * The way back, the three feeds, and search — drawn over the video rather
+ * than in a bar of its own, because the video is the screen.
  */
 @Composable
 private fun TopBar(
     tab: String,
+    showTabs: Boolean,
+    showTitle: Boolean,
     onTab: (String) -> Unit,
+    onExplore: () -> Unit,
     onBack: () -> Unit,
     onSearch: () -> Unit,
-    onUpload: () -> Unit,
-    onNotifications: () -> Unit,
-    unread: Int,
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White)
+            TokShadowIcon(TokIcons.Back, stringResource(R.string.tok_back_to_app), tint = Color.White, size = 24.dp)
         }
 
         Row(
@@ -276,50 +533,31 @@ private fun TopBar(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FeedTab(
-                label = stringResource(R.string.tok_following),
-                selected = tab == ShortsRepository.TAB_FOLLOWING,
-                onClick = { onTab(ShortsRepository.TAB_FOLLOWING) },
-            )
-            Spacer(Modifier.width(18.dp))
-            FeedTab(
-                label = stringResource(R.string.tok_for_you),
-                selected = tab == ShortsRepository.TAB_FOR_YOU,
-                onClick = { onTab(ShortsRepository.TAB_FOR_YOU) },
-            )
+            if (showTabs) {
+                FeedTab(
+                    label = stringResource(R.string.tok_explore),
+                    selected = false,
+                    onClick = onExplore,
+                )
+                Spacer(Modifier.width(16.dp))
+                FeedTab(
+                    label = stringResource(R.string.tok_following),
+                    selected = tab == ShortsRepository.TAB_FOLLOWING,
+                    onClick = { onTab(ShortsRepository.TAB_FOLLOWING) },
+                )
+                Spacer(Modifier.width(16.dp))
+                FeedTab(
+                    label = stringResource(R.string.tok_for_you),
+                    selected = tab == ShortsRepository.TAB_FOR_YOU,
+                    onClick = { onTab(ShortsRepository.TAB_FOR_YOU) },
+                )
+            } else if (showTitle) {
+                FeedTab(label = stringResource(R.string.tok_tab_friends), selected = true, onClick = {})
+            }
         }
 
         IconButton(onClick = onSearch) {
-            Icon(Icons.Filled.Search, stringResource(R.string.search), tint = Color.White)
-        }
-        IconButton(onClick = onUpload) {
-            Icon(Icons.Filled.AddCircleOutline, stringResource(R.string.tok_upload), tint = Color.White)
-        }
-
-        // The bell, with what is waiting behind it. The count is asked for
-        // whether or not the list has ever been opened, which is the only way
-        // a badge is a reason to open it.
-        Box(contentAlignment = Alignment.TopEnd) {
-            IconButton(onClick = onNotifications) {
-                Icon(
-                    Icons.Filled.NotificationsNone,
-                    stringResource(R.string.tok_notifications),
-                    tint = Color.White,
-                )
-            }
-
-            if (unread > 0) {
-                Text(
-                    if (unread > 99) "99+" else unread.toString(),
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .padding(top = 4.dp, end = 2.dp)
-                        .background(StatusError, CircleShape)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
+            TokShadowIcon(TokIcons.Search, stringResource(R.string.search), tint = Color.White, size = 24.dp)
         }
     }
 }
@@ -330,17 +568,19 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
         Text(
             label,
             color = if (selected) Color.White else Color.White.copy(alpha = 0.6f),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 6.dp),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            fontSize = 16.sp,
+            style = LocalTextStyle.current.copy(shadow = TextShadow),
+            modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 2.dp, vertical = 6.dp),
         )
 
         // The underline, not a chip: a chip on top of a video reads as part of
         // the video.
         Box(
             Modifier
-                .width(22.dp)
-                .height(2.dp)
-                .background(if (selected) Color.White else Color.Transparent, CircleShape)
+                .width(28.dp)
+                .height(3.dp)
+                .background(if (selected) Color.White else Color.Transparent, RoundedCornerShape(2.dp))
         )
     }
 }
@@ -353,32 +593,52 @@ private fun ShortPage(
     short: ShortDto,
     active: Boolean,
     player: ExoPlayer,
+    clean: Boolean,
     onLike: () -> Unit,
-    onSave: () -> Unit,
     onFollow: () -> Unit,
+    onSave: () -> Unit,
     onComments: () -> Unit,
     onTag: (String) -> Unit,
     onSound: (Long) -> Unit,
     onCreator: (Long) -> Unit,
-    onDelete: () -> Unit,
+    onMenu: () -> Unit,
+    onExitClean: () -> Unit,
+    onFastHold: (Boolean) -> Unit,
+    onScrubbing: (Boolean) -> Unit,
 ) {
     var paused by remember(short.id) { mutableStateOf(false) }
-    var confirmDelete by remember(short.id) { mutableStateOf(false) }
+    var fast by remember(short.id) { mutableStateOf(false) }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        // Measured rather than assumed: the rule below compares the video's
-        // shape with the shape of the space it is going into, and that space is
-        // this page.
+    // A page that scrolls away forgets it was paused.
+    LaunchedEffect(active) {
+        if (!active) paused = false
+    }
+
+    // Where each double tap landed, for the hearts that rise from it.
+    val bursts = remember(short.id) { mutableStateListOf<HeartBurst>() }
+    val currentShort by rememberUpdatedState(short)
+    val currentOnFastHold by rememberUpdatedState(onFastHold)
+
+    // Decides what a press becomes: menu, edge 2x, tap or swipe to profile.
+    val arbiter = remember(short.id) { TokGestureArbiter() }
+    val swipe = remember(short.id) { TokGestureArbiter() }
+    // How far the page follows a left swipe before it lets go into the profile.
+    val dragX = remember(short.id) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .graphicsLayer { translationX = dragX.value }
+    ) {
         val resize = remember(short.id, short.fitMode, short.width, short.height, maxWidth, maxHeight) {
             resizeFor(short, maxWidth.value, maxHeight.value)
         }
 
         val fills = resize == AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 
-        // The cover, under the surface. It is what fills the frame while the
-        // first bytes are still arriving, and it is why a video does not open
-        // on black. It is laid in the same way the video will be, so the
-        // picture does not jump when the first frame replaces it.
+        // The cover, under the surface, laid in the way the video will be.
         if (short.coverUrl.isNotBlank()) {
             AsyncImage(
                 model = short.coverUrl,
@@ -392,97 +652,175 @@ private fun ShortPage(
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
-                        // A surface, not a UI: everything here is drawn in
-                        // Compose over the top.
                         useController = false
                         setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                         setKeepContentOnPlayerReset(true)
+                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     }
                 },
-                // Both in update: a page's video can change shape under it when
-                // the feed grows, and the factory only ever runs once.
                 update = { view ->
                     view.player = player
                     view.resizeMode = resize
                 },
+                onRelease = { view -> view.player = null },
                 modifier = Modifier.fillMaxSize(),
             )
         }
 
-        // Tap anywhere to pause. No control bar: there is nothing to scrub on
-        // a fourteen-second video.
+        // Tap pauses, double tap likes, a long press in the middle opens the
+        // menu, a long press at either edge plays at 2x until let go, and a
+        // left swipe slides into the creator's profile.
         Box(
             Modifier
                 .fillMaxSize()
-                .clickable {
-                    paused = !paused
-                    player.playWhenReady = !paused
+                .pointerInput(short.id) {
+                    detectTapGestures(
+                        onPress = { at ->
+                            arbiter.onDown(at.x, size.width.toFloat(), overScrubBar = false)
+                            tryAwaitRelease()
+                            if (arbiter.restoreSpeedOnUp) {
+                                fast = false
+                                currentOnFastHold(false)
+                            }
+                            arbiter.onUp()
+                        },
+                        onLongPress = {
+                            when (arbiter.onLongPress()) {
+                                TokGesture.EdgeHoldFast -> {
+                                    fast = true
+                                    currentOnFastHold(true)
+                                }
+                                TokGesture.LongPressMenu -> onMenu()
+                                else -> Unit
+                            }
+                        },
+                        onTap = {
+                            paused = !paused
+                            player.playWhenReady = !paused
+                        },
+                        onDoubleTap = { at ->
+                            bursts += HeartBurst(System.nanoTime(), at)
+                            if (!currentShort.liked) onLike()
+                        },
+                    )
+                }
+                .pointerInput(short.id) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { at -> swipe.onDown(at.x, size.width.toFloat(), overScrubBar = false) },
+                        onHorizontalDrag = { change, dx ->
+                            swipe.onHorizontalDrag(dx, size.width.toFloat())
+                            change.consume()
+                            scope.launch { dragX.snapTo((dragX.value + dx).coerceIn(-size.width * 0.5f, 0f)) }
+                        },
+                        onDragEnd = {
+                            val ended = swipe.onUp()
+                            scope.launch {
+                                if (ended == TokGesture.SwipeToProfile) {
+                                    dragX.animateTo(-size.width.toFloat() * 0.6f, tween(120))
+                                    onCreator(currentShort.creator.id)
+                                    dragX.snapTo(0f)
+                                } else {
+                                    dragX.animateTo(0f, spring())
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            swipe.onUp()
+                            scope.launch { dragX.animateTo(0f, spring()) }
+                        },
+                    )
                 }
         )
 
-        if (paused) {
-            Icon(
-                Icons.Filled.PlayArrow,
+        bursts.forEach { burst ->
+            key(burst.id) {
+                HeartPop(burst = burst, onDone = { bursts.remove(burst) })
+            }
+        }
+
+        AnimatedVisibility(
+            visible = paused,
+            enter = fadeIn() + scaleIn(initialScale = 1.4f),
+            exit = fadeOut() + scaleOut(targetScale = 0.8f),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            TokShadowIcon(
+                TokIcons.Play,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.align(Alignment.Center).size(72.dp),
+                tint = Color.White.copy(alpha = 0.85f),
+                size = 76.dp,
             )
         }
 
-        // A wash under the text, so a caption over a bright video stays
-        // readable without a box around it.
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(280.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+        if (fast) {
+            Text(
+                stringResource(R.string.tok_fast_hint),
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 96.dp)
+                    .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            )
+        }
+
+        if (clean) {
+            TextButton(
+                onClick = onExitClean,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
+            ) {
+                Text(stringResource(R.string.tok_clean_exit), color = Color.White.copy(alpha = 0.8f))
+            }
+        } else {
+            // A wash under the text, so a caption over a bright video stays
+            // readable without a box around it.
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(280.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))
+                        )
                     )
-                )
-        )
+            )
 
-        Caption(
-            short = short,
-            onTag = onTag,
-            onSound = onSound,
-            onCreator = onCreator,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 14.dp, end = 84.dp, bottom = 26.dp),
-        )
+            Caption(
+                short = short,
+                playing = active && !paused,
+                onTag = onTag,
+                onSound = onSound,
+                onCreator = onCreator,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(TokDims.CaptionWidthFraction)
+                    .padding(start = 12.dp, bottom = 18.dp),
+            )
 
-        ActionRail(
-            short = short,
-            onLike = onLike,
-            onSave = onSave,
-            onComments = onComments,
-            onFollow = onFollow,
-            onCreator = onCreator,
-            onSound = onSound,
-            onDelete = { confirmDelete = true },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 26.dp),
-        )
-    }
+            ActionRail(
+                short = short,
+                spinning = active && !paused,
+                onLike = onLike,
+                onSave = onSave,
+                onComments = onComments,
+                onFollow = onFollow,
+                onCreator = onCreator,
+                onSound = onSound,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 18.dp),
+            )
+        }
 
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.tok_delete)) },
-            text = { Text(stringResource(R.string.tok_delete_confirm)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDelete = false
-                        onDelete()
-                    }
-                ) { Text(stringResource(R.string.delete), color = StatusError) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
+        if (active) {
+            ProgressBar(
+                player = player,
+                alwaysShown = shouldShowProgress(short.durationMs, touched = false),
+                onScrubbing = onScrubbing,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -543,30 +881,87 @@ private const val MAX_CROP = 0.25f
 private const val COVER_PREFETCH = 4
 
 /**
- * Who made it, what they said, and what it is playing.
+ * Who made it, when, what they said, and what it is playing.
+ *
+ * The description is cut to two lines with "daha fazla"; hashtags stay inline
+ * and tappable, the way the tag page will find them.
  */
 @Composable
 private fun Caption(
     short: ShortDto,
+    playing: Boolean,
     onTag: (String) -> Unit,
     onSound: (Long) -> Unit,
     onCreator: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "@${short.creator.username.ifBlank { short.creator.displayName }}",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
-            modifier = Modifier.clickable { onCreator(short.creator.id) },
-        )
+    var expanded by remember(short.id) { mutableStateOf(false) }
+    val ago = remember(short.createdAt) { tokAgo(short.createdAt, System.currentTimeMillis()) }
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "@${short.creator.username.ifBlank { short.creator.displayName }}",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                maxLines = 1,
+                style = LocalTextStyle.current.copy(shadow = TextShadow),
+                modifier = Modifier.weight(1f, fill = false).clickable { onCreator(short.creator.id) },
+            )
+            if (ago != null) {
+                Text(
+                    " · $ago",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 14.sp,
+                    style = LocalTextStyle.current.copy(shadow = TextShadow),
+                )
+            }
+        }
 
         if (short.description.isNotBlank()) {
-            TaggedText(
-                text = short.description,
-                tags = short.tags,
-                onTag = onTag,
+            val cut = remember(short.description) { collapseCaption(short.description) }
+            val shown = if (expanded || !cut.truncated) short.description else cut.head
+            val more = stringResource(if (expanded) R.string.tok_caption_less else R.string.tok_caption_more)
+            val text = remember(shown, short.tags, cut.truncated, expanded, more) {
+                buildAnnotatedString {
+                    appendTagged(shown, short.tags, onTag)
+                    if (cut.truncated) {
+                        append(if (expanded) "  " else "… ")
+                        withLink(
+                            LinkAnnotation.Clickable("more") { expanded = !expanded }
+                        ) {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.85f))) {
+                                append(more)
+                            }
+                        }
+                    }
+                }
+            }
+            Text(
+                text,
+                color = Color.White,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                style = LocalTextStyle.current.copy(shadow = TextShadow),
+            )
+        }
+
+        // A stitch says whose video it began with; tapping goes to them.
+        short.stitchSource?.let { source ->
+            Text(
+                stringResource(
+                    R.string.tok_stitch_chip,
+                    source.creator.username.ifBlank { source.creator.displayName },
+                ),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+                    .clickable { onCreator(source.creator.id) }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
 
@@ -576,17 +971,23 @@ private fun Caption(
                 modifier = Modifier.clickable { onSound(sound.id) },
             ) {
                 Icon(
-                    Icons.Filled.MusicNote,
+                    TokIcons.Music,
                     contentDescription = stringResource(R.string.tok_sound),
                     tint = Color.White,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(14.dp),
                 )
                 Spacer(Modifier.width(6.dp))
+                // Scrolls while the video plays, as a long sound name would
+                // otherwise be cut to its first few words.
                 Text(
                     "${sound.title} · ${sound.author}",
                     color = Color.White,
                     fontSize = 13.sp,
                     maxLines = 1,
+                    style = LocalTextStyle.current.copy(shadow = TextShadow),
+                    modifier = Modifier
+                        .widthIn(max = 200.dp)
+                        .then(if (playing) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
                 )
             }
         }
@@ -594,50 +995,31 @@ private fun Caption(
 }
 
 /**
- * A caption with its hashtags picked out and made tappable.
- *
- * The tag list comes from the server, which parses it with the same rule the
- * index uses — so what is underlined here is exactly what the tag page will
- * find, rather than a second guess made on the phone.
+ * Appends [text] with every `#tag` the server parsed made bold and tappable.
+ * The tag list comes from the server, so what is tappable is exactly what the
+ * tag page will find.
  */
-@Composable
-private fun TaggedText(
+private fun androidx.compose.ui.text.AnnotatedString.Builder.appendTagged(
     text: String,
     tags: List<String>,
     onTag: (String) -> Unit,
 ) {
     if (tags.isEmpty()) {
-        Text(text, color = Color.White, fontSize = 14.sp, maxLines = 3)
+        append(text)
         return
     }
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // The caption without its tags, then the tags as their own row. A
-        // tappable span inside a paragraph is a four-pixel target on a phone;
-        // a row of chips is a real one.
-        val plain = remember(text, tags) {
-            tags.fold(text) { carry, tag -> carry.replace("#$tag", "") }
-                .replace(Regex("\\s+"), " ")
-                .trim()
+    val wanted = tags.associateBy { it.lowercase() }
+    val pattern = Regex("#([\\p{L}\\p{N}_]+)")
+    var last = 0
+    pattern.findAll(text).forEach { match ->
+        val tag = wanted[match.groupValues[1].lowercase()] ?: return@forEach
+        append(text.substring(last, match.range.first))
+        withLink(LinkAnnotation.Clickable("tag:$tag") { onTag(tag) }) {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(match.value) }
         }
-
-        if (plain.isNotBlank()) {
-            Text(plain, color = Color.White, fontSize = 14.sp, maxLines = 3)
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            tags.take(4).forEach { tag ->
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("#$tag") }
-                    },
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    modifier = Modifier.clickable { onTag(tag) },
-                )
-            }
-        }
+        last = match.range.last + 1
     }
+    append(text.substring(last))
 }
 
 /**
@@ -646,99 +1028,96 @@ private fun TaggedText(
 @Composable
 private fun ActionRail(
     short: ShortDto,
+    spinning: Boolean,
     onLike: () -> Unit,
     onSave: () -> Unit,
     onComments: () -> Unit,
     onFollow: () -> Unit,
     onCreator: (Long) -> Unit,
     onSound: (Long) -> Unit,
-    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Avatar and follow, like, comment, favourite, then the sound disc. There
+    // is no share button: links are copied from the long-press menu.
     Column(
-        modifier = modifier.width(64.dp),
+        modifier = modifier.width(60.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(TokDims.Rail),
     ) {
-        Box(contentAlignment = Alignment.BottomCenter) {
+        Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.padding(bottom = 8.dp)) {
             AsyncImage(
                 model = short.creator.avatar,
                 contentDescription = short.creator.displayName,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(TextMuted)
+                    .border(1.5.dp, Color.White, CircleShape)
                     .clickable { onCreator(short.creator.id) },
             )
 
             // The plus under the avatar, exactly where the thumb already is.
             // Hidden on your own video and once you already follow.
             if (!short.isMine && !short.following) {
-                Icon(
-                    Icons.Filled.AddCircle,
-                    contentDescription = stringResource(R.string.tok_follow),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
+                Box(
+                    Modifier
                         .offset(y = 10.dp)
-                        .size(22.dp)
+                        .size(20.dp)
                         .clip(CircleShape)
-                        .background(Color.White, CircleShape)
+                        .background(TokColors.Red)
                         .clickable(onClick = onFollow),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        TokIcons.Plus,
+                        contentDescription = stringResource(R.string.tok_follow),
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.height(4.dp))
-
-        RailAction(
-            icon = if (short.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-            tint = if (short.liked) StatusError else Color.White,
-            label = count(short.likeCount),
+        LikeAction(
+            liked = short.liked,
+            label = tokCount(short.likeCount),
             description = stringResource(R.string.tok_like),
             onClick = onLike,
         )
 
         RailAction(
-            icon = Icons.Filled.Comment,
+            icon = TokIcons.Comment,
             tint = Color.White,
-            label = count(short.commentCount),
+            label = tokCount(short.commentCount),
             description = stringResource(R.string.tok_comment),
             onClick = onComments,
         )
 
         RailAction(
-            icon = if (short.saved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-            tint = if (short.saved) MaterialTheme.colorScheme.primary else Color.White,
-            label = count(short.saveCount),
+            icon = TokIcons.Bookmark,
+            tint = if (short.saved) SavedYellow else Color.White,
+            label = tokCount(short.saveCount),
             description = stringResource(R.string.tok_save),
             onClick = onSave,
         )
 
-        if (short.isMine) {
-            RailAction(
-                icon = Icons.Filled.DeleteOutline,
-                tint = Color.White,
-                label = "",
-                description = stringResource(R.string.tok_delete),
-                onClick = onDelete,
-            )
-        }
-
         short.sound?.let { sound ->
-            AsyncImage(
-                model = sound.coverUrl,
-                contentDescription = stringResource(R.string.tok_sound),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(TextMuted)
-                    .clickable { onSound(sound.id) },
+            SoundDisc(
+                cover = sound.coverUrl.ifBlank { short.coverUrl },
+                spinning = spinning,
+                description = stringResource(R.string.tok_sound),
+                onClick = { onSound(sound.id) },
             )
         }
     }
 }
+
+/** The yellow of a saved video, as the rail shows it. */
+private val SavedYellow = TokColors.Saved
+
+/** The red of a liked video. */
+private val LikedRed = TokColors.Red
 
 @Composable
 private fun RailAction(
@@ -749,14 +1128,301 @@ private fun RailAction(
     onClick: () -> Unit,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
-            Icon(icon, description, tint = tint, modifier = Modifier.size(32.dp))
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            TokShadowIcon(icon, description, tint = tint, size = 34.dp)
         }
 
         if (label.isNotBlank()) {
-            Text(label, color = Color.White, fontSize = 12.sp)
+            Text(
+                label,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = LocalTextStyle.current.copy(shadow = TextShadow),
+            )
         }
     }
+}
+
+/**
+ * The like button, with the little jump a like makes.
+ */
+@Composable
+private fun LikeAction(liked: Boolean, label: String, description: String, onClick: () -> Unit) {
+    val scale = remember { Animatable(1f) }
+    var seen by remember { mutableStateOf(liked) }
+
+    LaunchedEffect(liked) {
+        // Only on a change, not when the page first draws an old like.
+        if (liked && !seen) {
+            scale.snapTo(0.7f)
+            scale.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 500f))
+        }
+        seen = liked
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            TokShadowIcon(
+                TokIcons.Heart,
+                description,
+                tint = if (liked) LikedRed else Color.White,
+                size = 34.dp,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                },
+            )
+        }
+
+        if (label.isNotBlank()) {
+            Text(
+                label,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = LocalTextStyle.current.copy(shadow = TextShadow),
+            )
+        }
+    }
+}
+
+/**
+ * The record that turns while the video plays — the sound's cover in a black
+ * disc, the way the sound page is reached.
+ */
+@Composable
+private fun SoundDisc(cover: String, spinning: Boolean, description: String, onClick: () -> Unit) {
+    val angle = remember { Animatable(0f) }
+
+    LaunchedEffect(spinning) {
+        // Picks up from where it stopped rather than snapping back to zero.
+        while (spinning) {
+            angle.animateTo(angle.value + 360f, tween(DISC_TURN_MS, easing = LinearEasing))
+            angle.snapTo(angle.value % 360f)
+        }
+    }
+
+    Box(
+        Modifier
+            .size(46.dp)
+            .graphicsLayer { rotationZ = angle.value }
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(listOf(Color(0xFF3A3A3A), Color(0xFF111111)))
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (cover.isNotBlank()) {
+            AsyncImage(
+                model = cover,
+                contentDescription = description,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(28.dp).clip(CircleShape).background(TextMuted),
+            )
+        } else {
+            Icon(TokIcons.Music, description, tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/** One full turn of the sound disc. */
+private const val DISC_TURN_MS = 5_000
+
+/** The shadow under text drawn straight onto video. */
+private val TextShadow = Shadow(color = Color.Black.copy(alpha = 0.45f), offset = Offset(0f, 1.5f), blurRadius = 3f)
+
+/** One double tap's heart. */
+private data class HeartBurst(val id: Long, val at: Offset)
+
+/**
+ * A heart that pops where the double tap landed, tilts, rises and fades.
+ */
+@Composable
+private fun HeartPop(burst: HeartBurst, onDone: () -> Unit) {
+    val progress = remember { Animatable(0f) }
+    // A small random tilt, so a run of double taps does not stamp the same
+    // heart in the same place.
+    val tilt = remember { (-18..18).random().toFloat() }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val half = with(density) { 48.dp.toPx() }
+
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, tween(HEART_MS, easing = FastOutSlowInEasing))
+        onDone()
+    }
+
+    val t = progress.value
+    val scale = when {
+        t < 0.15f -> 0.6f + t / 0.15f * 0.7f
+        t < 0.3f -> 1.3f - (t - 0.15f) / 0.15f * 0.3f
+        else -> 1f + (t - 0.3f) * 0.4f
+    }
+    val alpha = if (t < 0.6f) 1f else 1f - (t - 0.6f) / 0.4f
+
+    TokShadowIcon(
+        TokIcons.Heart,
+        contentDescription = null,
+        tint = LikedRed,
+        size = 96.dp,
+        modifier = Modifier.graphicsLayer {
+            translationX = burst.at.x - half
+            translationY = burst.at.y - half - t * half * 1.2f
+            rotationZ = tilt
+            scaleX = scale
+            scaleY = scale
+            this.alpha = alpha.coerceIn(0f, 1f)
+        },
+    )
+}
+
+/** How long a double-tap heart lasts. */
+private const val HEART_MS = 900
+
+/**
+ * The thin bar along the bottom: how far through the video is.
+ *
+ * Two pixels while watching, so it never competes with the picture. Pressed
+ * or dragged, it grows, shows a handle and the time, and lets go into a seek
+ * — so a long video can be scrubbed without a control bar.
+ */
+@Composable
+private fun ProgressBar(
+    player: ExoPlayer,
+    alwaysShown: Boolean,
+    onScrubbing: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var fraction by remember { mutableFloatStateOf(0f) }
+    var buffered by remember { mutableFloatStateOf(0f) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var scrub by remember { mutableStateOf<Float?>(null) }
+
+    // Read off the player a few times a second. The player has no position
+    // callback, and this is the one screen where the bar has to move smoothly.
+    LaunchedEffect(player) {
+        while (true) {
+            val length = player.duration
+            if (length > 0) {
+                duration = length
+                if (scrub == null) fraction = (player.currentPosition.toFloat() / length).coerceIn(0f, 1f)
+                buffered = (player.bufferedPosition.toFloat() / length).coerceIn(0f, 1f)
+            } else {
+                fraction = 0f
+                buffered = 0f
+            }
+            withFrameMillis { }
+            delay(PROGRESS_TICK_MS)
+        }
+    }
+
+    val active = scrub != null
+    val currentOnScrubbing by rememberUpdatedState(onScrubbing)
+    LaunchedEffect(active) { currentOnScrubbing(active) }
+    // Short videos show the bar only while it is being dragged; from fifteen
+    // seconds up it is always there.
+    val visible = alwaysShown || active
+    val height by animateDpAsState(if (active) 6.dp else 2.dp, label = "bar")
+    val shown = scrub ?: fraction
+
+    Box(modifier) {
+        if (active && duration > 0) {
+            Text(
+                "${clock((shown * duration).toLong())} / ${clock(duration)}",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                style = LocalTextStyle.current.copy(shadow = TextShadow),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp),
+            )
+        }
+
+        BoxWithConstraints(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                // The target is taller than the bar: two pixels cannot be hit.
+                .height(28.dp)
+                .pointerInput(player) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { at -> scrub = (at.x / size.width).coerceIn(0f, 1f) },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            scrub = (change.position.x / size.width).coerceIn(0f, 1f)
+                        },
+                        onDragEnd = {
+                            scrub?.let { target ->
+                                if (duration > 0) player.seekTo((target * duration).toLong())
+                                fraction = target
+                            }
+                            scrub = null
+                        },
+                        onDragCancel = { scrub = null },
+                    )
+                }
+                .pointerInput(player) {
+                    detectTapGestures { at ->
+                        val target = (at.x / size.width).coerceIn(0f, 1f)
+                        if (duration > 0) player.seekTo((target * duration).toLong())
+                        fraction = target
+                    }
+                },
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            val width = maxWidth
+
+            if (visible) Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(height)
+                    .background(Color.White.copy(alpha = 0.22f))
+            )
+            if (visible) Box(
+                Modifier
+                    .width(width * buffered)
+                    .height(height)
+                    .background(Color.White.copy(alpha = 0.28f))
+            )
+            if (visible) Box(
+                Modifier
+                    .width(width * shown)
+                    .height(height)
+                    .background(Color.White.copy(alpha = if (active) 1f else 0.85f))
+            )
+
+            if (active) {
+                Box(
+                    Modifier
+                        .offset(x = (width * shown) - 7.dp, y = 4.dp)
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                )
+            }
+        }
+    }
+}
+
+/** How often the bar reads the player's position. */
+private const val PROGRESS_TICK_MS = 40L
+
+/** Milliseconds as m:ss. */
+private fun clock(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(total / 60, total % 60)
 }
 
 /**
@@ -765,7 +1431,7 @@ private fun RailAction(
  * 12.4B rather than 12400: the exact number is not what anybody is looking at,
  * and five digits under an icon do not fit.
  */
-private fun count(value: Long): String = when {
+internal fun tokCount(value: Long): String = when {
     value <= 0 -> ""
     value < 1_000 -> value.toString()
     value < 1_000_000 -> {
@@ -780,215 +1446,3 @@ private fun count(value: Long): String = when {
 
 private fun trim(value: Double): String =
     if (value == value.toLong().toDouble()) value.toLong().toString() else String.format("%.1f", value)
-
-/* ── Comments ────────────────────────────────────────────────────────── */
-
-@Composable
-private fun CommentsSheet(
-    short: ShortDto,
-    onDismiss: () -> Unit,
-    onCounted: (Long) -> Unit,
-    viewModel: ShortCommentsViewModel = hiltViewModel(),
-) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(short.id) { viewModel.open(short.id) }
-
-    var draft by rememberSaveable(short.id) { mutableStateOf("") }
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().heightIn(min = 320.dp)) {
-            Text(
-                "${stringResource(R.string.tok_comments_title)} · ${state.total}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-
-            HorizontalDivider()
-
-            Box(Modifier.weight(1f, fill = false)) {
-                when {
-                    state.loading -> Box(Modifier.fillMaxWidth().height(200.dp), Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-
-                    state.comments.isEmpty() -> Box(
-                        Modifier.fillMaxWidth().height(200.dp),
-                        Alignment.Center,
-                    ) {
-                        Text(stringResource(R.string.tok_comment_empty), color = TextSecondary)
-                    }
-
-                    else -> LazyColumn(
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
-                    ) {
-                        items(state.comments, key = { it.id }) { comment ->
-                            CommentRow(
-                                comment = comment,
-                                replies = state.replies[comment.id].orEmpty(),
-                                expanded = comment.id in state.expanded,
-                                onToggleReplies = { viewModel.toggleReplies(comment) },
-                                onLike = viewModel::toggleLike,
-                                onReply = { viewModel.replyTo(comment) },
-                                onDelete = { viewModel.delete(it, onCounted) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            state.replyingTo?.let { parent ->
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "@${parent.author.username} · ${stringResource(R.string.tok_reply)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = { viewModel.replyTo(null) }) {
-                        Icon(Icons.Filled.Close, stringResource(R.string.cancel), Modifier.size(18.dp))
-                    }
-                }
-            }
-
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    placeholder = { Text(stringResource(R.string.tok_comment_hint)) },
-                    modifier = Modifier.weight(1f),
-                    maxLines = 4,
-                    shape = RoundedCornerShape(22.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(
-                        onSend = {
-                            viewModel.send(draft, onCounted)
-                            draft = ""
-                        }
-                    ),
-                )
-
-                IconButton(
-                    onClick = {
-                        viewModel.send(draft, onCounted)
-                        draft = ""
-                    },
-                    enabled = draft.isNotBlank() && !state.sending,
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.tok_comment_send))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CommentRow(
-    comment: ShortCommentDto,
-    replies: List<ShortCommentDto>,
-    expanded: Boolean,
-    onToggleReplies: () -> Unit,
-    onLike: (ShortCommentDto) -> Unit,
-    onReply: () -> Unit,
-    onDelete: (ShortCommentDto) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        CommentBody(comment, onLike, onReply, onDelete)
-
-        if (comment.replyCount > 0) {
-            Text(
-                if (expanded) {
-                    stringResource(R.string.tok_replies_hide)
-                } else {
-                    stringResource(R.string.tok_replies_show, comment.replyCount.toInt())
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = TextSecondary,
-                modifier = Modifier
-                    .padding(start = 46.dp, top = 4.dp)
-                    .clickable(onClick = onToggleReplies),
-            )
-        }
-
-        if (expanded) {
-            replies.forEach { reply ->
-                Box(Modifier.padding(start = 34.dp, top = 8.dp)) {
-                    CommentBody(reply, onLike, onReply, onDelete)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CommentBody(
-    comment: ShortCommentDto,
-    onLike: (ShortCommentDto) -> Unit,
-    onReply: () -> Unit,
-    onDelete: (ShortCommentDto) -> Unit,
-) {
-    Row(verticalAlignment = Alignment.Top) {
-        AsyncImage(
-            model = comment.author.avatar,
-            contentDescription = comment.author.displayName,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(34.dp).clip(CircleShape).background(TextMuted),
-        )
-
-        Spacer(Modifier.width(10.dp))
-
-        Column(Modifier.weight(1f)) {
-            Text(
-                comment.author.displayName.ifBlank { comment.author.username },
-                style = MaterialTheme.typography.labelLarge,
-                color = TextSecondary,
-            )
-            Text(comment.body, style = MaterialTheme.typography.bodyMedium)
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.tok_reply),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary,
-                    modifier = Modifier.clickable(onClick = onReply),
-                )
-
-                if (comment.isMine) {
-                    Spacer(Modifier.width(14.dp))
-                    Text(
-                        stringResource(R.string.delete),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = StatusError,
-                        modifier = Modifier.clickable { onDelete(comment) },
-                    )
-                }
-            }
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            IconButton(onClick = { onLike(comment) }, modifier = Modifier.size(28.dp)) {
-                Icon(
-                    if (comment.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    stringResource(R.string.tok_like),
-                    tint = if (comment.liked) StatusError else TextSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-
-            if (comment.likeCount > 0) {
-                Text(
-                    comment.likeCount.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                )
-            }
-        }
-    }
-}

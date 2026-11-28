@@ -53,6 +53,8 @@ fun DetailScreen(
     onOpenWork: (Long) -> Unit = {},
     viewModel: DetailViewModel = hiltViewModel(),
 ) {
+    com.animeh.app.ui.components.OnResumed(viewModel::onResumed)
+
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     // A report's outcome is the one thing on this screen with nothing of its

@@ -2446,6 +2446,38 @@ describe( 'Hashtag', static function (): void {
 	} );
 } );
 
+describe( 'Mention', static function (): void {
+	it( 'Türkçe harfleri katlayıp alt çizgiyi korur', static function (): void {
+		// The app looks the handle up by login, so "İ" must not become
+		// "i̇" (i plus a combining dot): that account exists, this one does not.
+		same( array( 'kaan_7', 'irem' ), \Animeh\Support\Mention::handles( 'selam @Kaan_7 ve @İrem.' ) );
+	} );
+
+	it( 'e-posta adresini bahsetme saymaz', static function (): void {
+		same( array(), \Animeh\Support\Mention::handles( 'bana kaan@example.com yaz' ) );
+		same( array( 'kaan' ), \Animeh\Support\Mention::handles( '@kaan ve kaan@example.com' ) );
+	} );
+
+	it( 'aynı hesabı iki kez saymaz', static function (): void {
+		same( array( 'irem' ), \Animeh\Support\Mention::handles( '@irem @İrem @İREM' ) );
+	} );
+
+	it( 'en fazla yirmi bahsetme alır', static function (): void {
+		$many = '';
+		for ( $i = 0; $i < 40; $i++ ) {
+			$many .= '@kisi' . $i . ' ';
+		}
+
+		same( \Animeh\Support\Mention::MAX, count( \Animeh\Support\Mention::handles( $many ) ) );
+	} );
+
+	it( 'bahsetmesiz metinde boş liste döner', static function (): void {
+		same( array(), \Animeh\Support\Mention::handles( '' ) );
+		same( array(), \Animeh\Support\Mention::handles( 'hiç kimse yok' ) );
+		same( array(), \Animeh\Support\Mention::handles( '@ ...' ) );
+	} );
+} );
+
 describe( 'StorageKey — AnimehTok', static function (): void {
 	it( 'animehtok/<kullanıcı>/<video> düzenini kurar', static function (): void {
 		same(
@@ -2957,5 +2989,240 @@ describe( 'AppVersion', static function (): void {
 		ok( \Animeh\Support\AppVersion::compare( '0.6.10', '0.6.9' ) > 0 );
 		ok( \Animeh\Support\AppVersion::compare( '0.6.6', '0.6.7' ) < 0 );
 		same( 0, \Animeh\Support\AppVersion::compare( '0.7', '0.7.0' ) );
+	} );
+} );
+
+/**
+ * The SSA attachment encoding, written the way Aegisub writes it, so the
+ * decoder is tested against the format and not against itself.
+ */
+function animeh_test_ssa_encode( string $bytes ): string {
+	$out    = '';
+	$length = strlen( $bytes );
+	for ( $i = 0; $i < $length; $i += 3 ) {
+		$chunk = substr( $bytes, $i, 3 );
+		$b     = array_map( 'ord', str_split( str_pad( $chunk, 3, "\0" ) ) );
+		$c     = array(
+			$b[0] >> 2,
+			( ( $b[0] & 0x03 ) << 4 ) | ( $b[1] >> 4 ),
+			( ( $b[1] & 0x0F ) << 2 ) | ( $b[2] >> 6 ),
+			$b[2] & 0x3F,
+		);
+		$keep = strlen( $chunk ) + 1;
+		for ( $j = 0; $j < $keep; $j++ ) {
+			$out .= chr( $c[ $j ] + 33 );
+		}
+	}
+	return implode( "\n", str_split( $out, 80 ) );
+}
+
+describe( 'AssScript gömülü fontlar', static function (): void {
+
+	it( '[Fonts] bölümündeki dosyayı bayt bayt çözüyor', static function (): void {
+		// Every length remainder: a full group, and the two short ones.
+		foreach ( array( "\x00\x01\x00\x00OTTO", "abcd", "xy", str_repeat( "\xFF\x10:", 70 ) . 'z' ) as $bytes ) {
+			$script = "[Script Info]\nTitle: t\n\n[Fonts]\nfontname: deneme_0.ttf\n" . animeh_test_ssa_encode( $bytes ) . "\n\n[Events]\n";
+			$fonts  = \Animeh\Support\AssScript::embedded_fonts( $script );
+			same( 1, count( $fonts ) );
+			same( 'deneme_0.ttf', $fonts[0]['name'] );
+			same( bin2hex( $bytes ), bin2hex( $fonts[0]['bytes'] ) );
+		}
+	} );
+
+	it( 'birden çok dosyayı ayırıyor, ":" içeren veri satırını yeni dosya sanmıyor', static function (): void {
+		$a      = str_repeat( "\xE8", 60 );
+		$b      = 'ikinci dosya';
+		$script = "[Fonts]\nfontname: a.ttf\n" . animeh_test_ssa_encode( $a ) . "\nfontname: b.otf\n" . animeh_test_ssa_encode( $b ) . "\n";
+		$fonts = \Animeh\Support\AssScript::embedded_fonts( $script );
+		same( 2, count( $fonts ) );
+		same( $a, $fonts[0]['bytes'] );
+		same( 'b.otf', $fonts[1]['name'] );
+		same( $b, $fonts[1]['bytes'] );
+	} );
+
+	it( 'bu kodlamada olmayan veriyi reddediyor', static function (): void {
+		same( '', \Animeh\Support\AssScript::decode_embedded( 'abcde' ) );
+		same( '', \Animeh\Support\AssScript::decode_embedded( "ab\x01d" ) );
+		same( array(), \Animeh\Support\AssScript::embedded_fonts( "[Script Info]\nTitle: yok\n" ) );
+	} );
+} );
+
+describe( 'GoogleFontsMeta', static function (): void {
+
+	it( 'aile adından depo klasörünü çıkarıyor', static function (): void {
+		same( 'opensans', \Animeh\Support\GoogleFontsMeta::slug( 'Open Sans' ) );
+		same( 'mplusrounded1c', \Animeh\Support\GoogleFontsMeta::slug( 'M PLUS Rounded 1c' ) );
+		same( '', \Animeh\Support\GoogleFontsMeta::slug( '../..' ) );
+	} );
+
+	it( 'METADATA.pb okuyor ve düz 400 dosyasını seçiyor', static function (): void {
+		$pb   = "name: \"Open Sans\"\ndesigner: \"Steve\"\nlicense: \"OFL\"\nfonts {\n  name: \"Open Sans\"\n  style: \"italic\"\n  weight: 400\n  filename: \"OpenSans-Italic[wdth,wght].ttf\"\n}\nfonts {\n  name: \"Open Sans\"\n  style: \"normal\"\n  weight: 700\n  filename: \"OpenSans-Bold.ttf\"\n}\nfonts {\n  name: \"Open Sans\"\n  style: \"normal\"\n  weight: 400\n  filename: \"OpenSans[wdth,wght].ttf\"\n}\nsubsets: \"latin\"\n";
+		$meta = \Animeh\Support\GoogleFontsMeta::parse( $pb );
+		same( 'Open Sans', $meta['name'] );
+		same( 'OFL', $meta['license'] );
+		same( 3, count( $meta['fonts'] ) );
+		same( 'OpenSans[wdth,wght].ttf', \Animeh\Support\GoogleFontsMeta::regular_file( $meta['fonts'] ) );
+	} );
+
+	it( 'yol içeren dosya adını kabul etmiyor', static function (): void {
+		same(
+			null,
+			\Animeh\Support\GoogleFontsMeta::regular_file(
+				array( array( 'style' => 'normal', 'weight' => 400, 'filename' => '../../secret.ttf' ) )
+			)
+		);
+	} );
+} );
+
+describe( 'EmailCode', static function () {
+	$secret = 'test-secret';
+	$now    = 1_800_000_000;
+
+	it( 'generates six digits, keeping leading zeros', static function () {
+		for ( $i = 0; $i < 50; $i++ ) {
+			$code = \Animeh\Support\EmailCode::generate();
+			ok( 1 === preg_match( '/^\d{6}$/', $code ), "biçim hatalı: {$code}" );
+		}
+	} );
+
+	it( 'accepts the right code once and only once', static function () use ( $secret, $now ) {
+		$state = \Animeh\Support\EmailCode::issue( array(), '012345', $secret, 7, $now );
+		$first = \Animeh\Support\EmailCode::check( $state, '012 345', $secret, 7, $now + 10 );
+		same( 'ok', $first['result'] );
+
+		$again = \Animeh\Support\EmailCode::check( $first['state'], '012345', $secret, 7, $now + 20 );
+		same( 'none', $again['result'], 'kod ikinci kez kabul edildi' );
+	} );
+
+	it( 'binds the code to the account', static function () use ( $secret, $now ) {
+		$state = \Animeh\Support\EmailCode::issue( array(), '111111', $secret, 7, $now );
+		same( 'wrong', \Animeh\Support\EmailCode::check( $state, '111111', $secret, 8, $now )['result'] );
+	} );
+
+	it( 'locks after five wrong guesses', static function () use ( $secret, $now ) {
+		$state = \Animeh\Support\EmailCode::issue( array(), '222222', $secret, 7, $now );
+		for ( $i = 1; $i <= 4; $i++ ) {
+			$r = \Animeh\Support\EmailCode::check( $state, '000000', $secret, 7, $now );
+			same( 'wrong', $r['result'] );
+			same( 5 - $i, $r['attempts_left'] );
+			$state = $r['state'];
+		}
+		same( 'locked', \Animeh\Support\EmailCode::check( $state, '000000', $secret, 7, $now )['result'] );
+		$state['attempts'] = 5;
+		same( 'locked', \Animeh\Support\EmailCode::check( $state, '222222', $secret, 7, $now )['result'], 'kilitliyken doğru kod geçti' );
+	} );
+
+	it( 'expires after thirty minutes', static function () use ( $secret, $now ) {
+		$state = \Animeh\Support\EmailCode::issue( array(), '333333', $secret, 7, $now );
+		same( 'ok', \Animeh\Support\EmailCode::check( $state, '333333', $secret, 7, $now + 1799 )['result'] );
+		same( 'expired', \Animeh\Support\EmailCode::check( $state, '333333', $secret, 7, $now + 1800 )['result'] );
+	} );
+
+	it( 'enforces the cooldown and the hourly cap', static function () use ( $secret, $now ) {
+		same( 0, \Animeh\Support\EmailCode::wait_before_send( array(), $now ) );
+
+		$state = \Animeh\Support\EmailCode::issue( array(), '444444', $secret, 7, $now );
+		same( 60, \Animeh\Support\EmailCode::wait_before_send( $state, $now ) );
+		same( 0, \Animeh\Support\EmailCode::wait_before_send( $state, $now + 60 ) );
+
+		$t = $now;
+		for ( $i = 0; $i < 4; $i++ ) {
+			$t    += 61;
+			$state = \Animeh\Support\EmailCode::issue( $state, '444444', $secret, 7, $t );
+		}
+		// Five sends inside the hour: the next waits for the first to age out.
+		same( $now + 3600 - ( $t + 61 ), \Animeh\Support\EmailCode::wait_before_send( $state, $t + 61 ) );
+		same( 0, \Animeh\Support\EmailCode::wait_before_send( $state, $now + 3600 + 61 ) );
+	} );
+
+	it( 'masks addresses', static function () {
+		same( 'wa••••tr@gmail.com', \Animeh\Support\EmailCode::mask( 'waifuhtr@gmail.com' ) );
+		same( 'a•@x.io', \Animeh\Support\EmailCode::mask( 'ab@x.io' ) );
+		same( 'a••d@x.io', \Animeh\Support\EmailCode::mask( 'abcd@x.io' ) );
+		same( '', \Animeh\Support\EmailCode::mask( 'nope' ) );
+	} );
+} );
+
+describe( 'ImageBrightness', static function () {
+	it( 'tells a black frame from a picture', static function () {
+		if ( ! \Animeh\Support\ImageBrightness::available() ) {
+			skip( 'GD yok' );
+		}
+
+		$make = static function ( int $r, int $g, int $b ): string {
+			$img = imagecreatetruecolor( 64, 36 );
+			imagefill( $img, 0, 0, imagecolorallocate( $img, $r, $g, $b ) );
+			ob_start();
+			imagejpeg( $img, null, 85 );
+			imagedestroy( $img );
+			return (string) ob_get_clean();
+		};
+
+		ok( \Animeh\Support\ImageBrightness::is_dark( $make( 3, 3, 5 ) ), 'siyah kare karanlık sayılmadı' );
+		ok( ! \Animeh\Support\ImageBrightness::is_dark( $make( 120, 90, 160 ) ), 'renkli kare karanlık sayıldı' );
+		ok( ! \Animeh\Support\ImageBrightness::is_dark( 'not an image' ), 'okunamayan resim karanlık sayıldı' );
+	} );
+} );
+
+describe( 'ShortPrivacy', static function () {
+	it( 'gizlilik değerlerini plana göre okuyor, eski adları çeviriyor', static function () {
+		same( 'everyone', \Animeh\Support\ShortPrivacy::sanitize( '' ) );
+		same( 'everyone', \Animeh\Support\ShortPrivacy::sanitize( 'everyone' ) );
+		same( 'friends', \Animeh\Support\ShortPrivacy::sanitize( 'Friends' ) );
+		same( 'self', \Animeh\Support\ShortPrivacy::sanitize( ' SELF ' ) );
+		same( 'everyone', \Animeh\Support\ShortPrivacy::sanitize( 'public' ) );
+		same( 'friends', \Animeh\Support\ShortPrivacy::sanitize( 'followers' ) );
+		same( 'self', \Animeh\Support\ShortPrivacy::sanitize( 'private' ) );
+	} );
+
+	it( 'onay kutularını 1/0 olarak okuyor', static function () {
+		ok( \Animeh\Support\ShortPrivacy::flag( '1' ), '1 açık sayılmadı' );
+		ok( \Animeh\Support\ShortPrivacy::flag( 1 ), 'int 1 açık sayılmadı' );
+		ok( \Animeh\Support\ShortPrivacy::flag( true ), 'true açık sayılmadı' );
+		ok( ! \Animeh\Support\ShortPrivacy::flag( '0' ), '0 açık sayıldı' );
+		ok( ! \Animeh\Support\ShortPrivacy::flag( '' ), 'boş açık sayıldı' );
+		ok( ! \Animeh\Support\ShortPrivacy::flag( 'off' ), 'off açık sayıldı' );
+	} );
+
+	it( 'kimin görebileceğine karar veriyor', static function () {
+		ok( \Animeh\Support\ShortPrivacy::can_view( 'everyone', 7, 9, false ), 'herkese açık video görülmedi' );
+		ok( \Animeh\Support\ShortPrivacy::can_view( 'self', 7, 7, false ), 'sahibi kendi videosunu göremedi' );
+		ok( ! \Animeh\Support\ShortPrivacy::can_view( 'self', 7, 9, true ), 'özel video arkadaşa açıldı' );
+		ok( \Animeh\Support\ShortPrivacy::can_view( 'friends', 7, 9, true ), 'arkadaş videosu arkadaşa kapandı' );
+		ok( ! \Animeh\Support\ShortPrivacy::can_view( 'friends', 7, 9, false ), 'arkadaş videosu tek yönlü takipçiye açıldı' );
+		ok( ! \Animeh\Support\ShortPrivacy::can_view( 'friends', 7, 0, false ), 'arkadaş videosu çıkış yapana açıldı' );
+	} );
+
+	it( 'zamanlanmış videoyu vaktinden önce yayınlamıyor', static function () {
+		ok( \Animeh\Support\ShortPrivacy::due( null, 100 ), 'zamanlanmamış video yayında değil' );
+		ok( \Animeh\Support\ShortPrivacy::due( gmdate( 'Y-m-d H:i:s', 50 ), 100 ), 'vakti gelmiş video yayınlanmadı' );
+		ok( ! \Animeh\Support\ShortPrivacy::due( gmdate( 'Y-m-d H:i:s', 150 ), 100 ), 'gelecek tarihli video yayınlandı' );
+	} );
+} );
+
+describe( 'Schedule', static function () {
+	$now = 1800000000;
+
+	it( 'sınırların içindeki zamanı UTC damgasına çeviriyor', static function () use ( $now ) {
+		$value = gmdate( 'Y-m-d H:i:s', $now + 3600 );
+
+		same( $value, \Animeh\Support\Schedule::normalize( $value, $now ), 'bir saat sonrası kabul edilmedi' );
+		same( $value, \Animeh\Support\Schedule::normalize( $value . ' UTC', $now ), 'saat dilimli biçim kabul edilmedi' );
+	} );
+
+	it( 'on dakikadan erken ve otuz günden geç olanı reddediyor', static function () use ( $now ) {
+		same( \Animeh\Support\Schedule::MIN_AHEAD, 600, 'en erken sınır 10 dakika olmalı' );
+		same( \Animeh\Support\Schedule::MAX_AHEAD, 2592000, 'en geç sınır 30 gün olmalı' );
+
+		same( null, \Animeh\Support\Schedule::normalize( gmdate( 'Y-m-d H:i:s', $now + 599 ), $now ), '599 saniye kabul edildi' );
+		ok( null !== \Animeh\Support\Schedule::normalize( gmdate( 'Y-m-d H:i:s', $now + 600 ), $now ), '600 saniye reddedildi' );
+		same( null, \Animeh\Support\Schedule::normalize( gmdate( 'Y-m-d H:i:s', $now + 2592001 ), $now ), '30 gün + 1 saniye kabul edildi' );
+		ok( null !== \Animeh\Support\Schedule::normalize( gmdate( 'Y-m-d H:i:s', $now + 2592000 ), $now ), '30 gün reddedildi' );
+	} );
+
+	it( 'geçmişi ve okunamayan metni reddediyor', static function () use ( $now ) {
+		same( null, \Animeh\Support\Schedule::normalize( gmdate( 'Y-m-d H:i:s', $now - 60 ), $now ), 'geçmiş kabul edildi' );
+		same( null, \Animeh\Support\Schedule::normalize( 'yarın değil', $now ), 'okunamayan metin kabul edildi' );
+		same( null, \Animeh\Support\Schedule::normalize( '', $now ), 'boş metin kabul edildi' );
 	} );
 } );

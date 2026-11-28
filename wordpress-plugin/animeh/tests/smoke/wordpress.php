@@ -119,11 +119,12 @@ function delete_option( $k ) { unset( $GLOBALS['__options'][ $k ] ); return true
 function get_transient( $k ) { return $GLOBALS['__transients'][ $k ] ?? false; }
 function set_transient( $k, $v, $t = 0 ) { $GLOBALS['__transients'][ $k ] = $v; return true; }
 function delete_transient( $k ) { unset( $GLOBALS['__transients'][ $k ] ); return true; }
-function get_user_meta( $u, $k, $s = false ) { return ''; }
+function get_user_meta( $u, $k, $s = false ) { return $GLOBALS['__user_meta'][ (int) $u ][ (string) $k ] ?? ''; }
 // The Gravatar fallback, for an account that has not uploaded a picture.
 function get_avatar_url( $u, $args = array() ) { return 'https://example.test/avatar/' . (int) $u; }
-function update_user_meta( $u, $k, $v ) { return true; }
-function delete_user_meta( $u, $k ) { return true; }
+function update_user_meta( $u, $k, $v ) { $GLOBALS['__user_meta'][ (int) $u ][ (string) $k ] = $v; return true; }
+function rest_sanitize_boolean( $v ) { return in_array( $v, array( true, 1, '1', 'true', 'yes', 'on' ), true ); }
+function delete_user_meta( $u, $k ) { unset( $GLOBALS['__user_meta'][ (int) $u ][ (string) $k ] ); return true; }
 function delete_metadata( ...$a ) { return true; }
 function wp_generate_password( $l = 12, ...$rest ) { return str_repeat( 'a', $l ); }
 function wp_upload_dir() { return array( 'basedir' => '/tmp/uploads', 'baseurl' => 'https://site/uploads' ); }
@@ -137,6 +138,7 @@ function home_url( $p = '' ) { return 'https://site' . $p; }
 function rest_url( $p = '' ) { return 'https://site/wp-json/' . $p; }
 function get_bloginfo( $k ) { return 'site'; }
 function wp_remote_get( $url, $args = array() ) { return animeh_http( (string) $url, $args ); }
+function wp_safe_remote_get( $url, $args = array() ) { return animeh_http( (string) $url, $args ); }
 function wp_remote_post( $url, $args = array() ) { return animeh_http( (string) $url, $args ); }
 function wp_remote_head( $url, $args = array() ) { return animeh_http( (string) $url, $args ); }
 function wp_remote_request( $url, $args = array() ) { return animeh_http( (string) $url, $args ); }
@@ -279,6 +281,20 @@ function user_can( $u, $c ) { return false; }
  * creator: with no user there was no creator block to shape and the endpoints
  * could not be run at all.
  */
+function get_user_by( $field, $value ) {
+	if ( 'login' !== $field ) {
+		return false;
+	}
+
+	foreach ( $GLOBALS['__users'] ?? array() as $user ) {
+		if ( isset( $user->user_login ) && $user->user_login === (string) $value ) {
+			return $user;
+		}
+	}
+
+	return false;
+}
+
 function get_userdata( $id ) {
 	$id = (int) $id;
 
@@ -368,6 +384,8 @@ class WP_Query { public $posts = array(); public $max_num_pages = 0; public $fou
  * install is in.
  */
 class FakeWpdb {
+	public string $users = 'wp_users';
+	public string $base_prefix = 'wp_';
 	public string $prefix = 'wp_';
 	public int $insert_id = 0;
 	public string $last_error = '';
@@ -436,7 +454,9 @@ class FakeWpdb {
 		}
 		return array();
 	}
-	public function get_var( $sql = null ) { $this->queries[] = $sql; return null; }
+	/** Scripted get_var() answer; null, the default, means "nothing found". */
+	public $next_var = null;
+	public function get_var( $sql = null ) { $this->queries[] = $sql; return $this->next_var; }
 	public function get_col( $sql = null ) { $this->queries[] = $sql; return array(); }
 	public function query( $sql ) { $this->queries[] = $sql; return 0; }
 	/** Writes are recorded and handed an id: the importer branches on it. */

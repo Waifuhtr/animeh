@@ -1651,11 +1651,14 @@ describe( 'AppLinks', static function (): void {
 	it( 'builds the statement list Android verifies against', static function (): void {
 		$statements = \Animeh\Rest\AppLinks::statements( array( 'AA:BB' ) );
 
-		same( 1, count( $statements ) );
+		// The release package and the .debug one phones install, same key.
+		same( 2, count( $statements ) );
 		same( 'delegate_permission/common.handle_all_urls', $statements[0]['relation'][0] );
 		same( 'android_app', $statements[0]['target']['namespace'] );
 		same( 'com.animeh.app', $statements[0]['target']['package_name'] );
+		same( 'com.animeh.app.debug', $statements[1]['target']['package_name'] );
 		same( array( 'AA:BB' ), $statements[0]['target']['sha256_cert_fingerprints'] );
+		same( array( 'AA:BB' ), $statements[1]['target']['sha256_cert_fingerprints'] );
 
 		// A list, not an object: json_encode turns a gapped array into the
 		// latter, and Android's verifier refuses the file outright.

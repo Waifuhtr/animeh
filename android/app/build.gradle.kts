@@ -110,6 +110,13 @@ android {
              * flip this line back for the length of a session.
              */
             isDebuggable = false
+
+            // Signed with the project's fixed key when one is configured (CI
+            // has it as secrets), so every APK has the same fingerprint: an
+            // update installs over the last one, and App Links can be
+            // verified against /.well-known/assetlinks.json. Without a key —
+            // a fresh clone — the machine's own debug key is used as before.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         release {
             isMinifyEnabled = true

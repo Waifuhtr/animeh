@@ -100,6 +100,28 @@ jobs:
       - name: Gradle kur
         uses: gradle/actions/setup-gradle@v4
 
+      # Sabit imza anahtarı: her APK aynı parmak izini taşısın (güncelleme
+      # üstüne kurulur, App Links doğrulanabilir). Gizli değişkenler yoksa
+      # (fork, PR) derleme makinenin rastgele debug anahtarıyla sürer.
+      - name: İmza anahtarını hazırla
+        env:
+          KEYSTORE_B64: ${{ secrets.ANIMEH_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANIMEH_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANIMEH_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANIMEH_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "İmza anahtarı yok; rastgele debug anahtarı kullanılacak."
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/animeh.jks"
+          {
+            echo "ANIMEH_KEYSTORE=$RUNNER_TEMP/animeh.jks"
+            echo "ANIMEH_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "ANIMEH_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANIMEH_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       # Android'e ihtiyaç duymayan katman — ayrıştırma, politika, durum. Burada
       # ayrıca koşuluyor çünkü hata verirse APK'nın derlenmesini beklemeden
       # görülsün: derleme altı dakika, bu bir saniye.
@@ -129,6 +151,9 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk animeh.apk
           echo "sha256: $(sha256sum animeh.apk | cut -d' ' -f1)"
           echo "boyut:  $(stat -c%s animeh.apk) bayt"
+          # App Links için Entegrasyonlar'a girilen parmak iziyle aynı olmalı.
+          APKSIGNER="$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs animeh.apk | grep -m1 "SHA-256" || true
 
       - name: APK'yı yükle
         uses: actions/upload-artifact@v4

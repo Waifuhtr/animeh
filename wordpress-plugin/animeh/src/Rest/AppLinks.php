@@ -41,9 +41,11 @@ final class AppLinks {
 	private const QUERY_VAR = 'animeh_assetlinks';
 
 	/**
-	 * The package the fingerprints belong to.
+	 * The packages the fingerprints belong to: the release build and the
+	 * `.debug` build, which is the one phones actually install. Both are
+	 * signed with the same fixed key, so one fingerprint list serves both.
 	 */
-	private const PACKAGE = 'com.animeh.app';
+	private const PACKAGES = array( 'com.animeh.app', 'com.animeh.app.debug' );
 
 	/**
 	 * Hook the rewrite and the renderer.
@@ -51,7 +53,10 @@ final class AppLinks {
 	public static function register(): void {
 		add_action( 'init', array( self::class, 'add_rewrite' ) );
 		add_filter( 'query_vars', array( self::class, 'add_query_var' ) );
-		add_action( 'template_redirect', array( self::class, 'maybe_render' ) );
+		// Priority 0: ahead of WordPress's own redirect_canonical (10), which
+		// would otherwise 301 the file to a trailing-slash URL — and Android's
+		// verifier does not follow redirects, so the link would never verify.
+		add_action( 'template_redirect', array( self::class, 'maybe_render' ), 0 );
 	}
 
 	/**
@@ -179,15 +184,19 @@ final class AppLinks {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public static function statements( array $fingerprints ): array {
-		return array(
-			array(
+		$statements = array();
+
+		foreach ( self::PACKAGES as $package ) {
+			$statements[] = array(
 				'relation' => array( 'delegate_permission/common.handle_all_urls' ),
 				'target'   => array(
 					'namespace'                => 'android_app',
-					'package_name'             => self::PACKAGE,
+					'package_name'             => $package,
 					'sha256_cert_fingerprints' => array_values( $fingerprints ),
 				),
-			),
-		);
+			);
+		}
+
+		return $statements;
 	}
 }

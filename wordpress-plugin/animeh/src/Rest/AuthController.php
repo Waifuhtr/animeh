@@ -61,6 +61,11 @@ final class AuthController {
 	private const WINDOW = 900;
 
 	/**
+	 * Failed reset-key attempts per address per window.
+	 */
+	private const RESET_LIMIT = 10;
+
+	/**
 	 * Register the routes.
 	 */
 	public function register_routes(): void {
@@ -179,6 +184,21 @@ final class AuthController {
 				'permission_callback' => '__return_true',
 				'args'                => array(
 					'login' => array( 'required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+				),
+			)
+		);
+
+		register_rest_route(
+			$namespace,
+			'/auth/password/reset',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'reset_password' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'login'    => array( 'required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+					'key'      => array( 'required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ),
+					'password' => array( 'required' => true, 'type' => 'string' ),
 				),
 			)
 		);
@@ -582,8 +602,12 @@ final class AuthController {
 
 		if ( $user instanceof WP_User ) {
 			// WordPress's own flow: it mails a keyed link that expires, and
-			// re-implementing that is how reset tokens get got wrong.
+			// re-implementing that is how reset tokens get got wrong. A web
+			// client gets the link pointed at its own reset page, which
+			// finishes through POST /auth/password/reset.
+			WebSite::mark_web_reset( WebSite::is_web_request() );
 			retrieve_password( $user->user_login );
+			WebSite::mark_web_reset( false );
 		}
 
 		// The same answer either way. A different response for a known address
@@ -592,6 +616,51 @@ final class AuthController {
 			array(
 				'ok'      => true,
 				'message' => __( 'Bu hesap varsa şifre sıfırlama bağlantısı gönderildi.', 'animeh' ),
+			)
+		);
+	}
+
+	/**
+	 * Finish a password reset started by e-mail, from the web site.
+	 *
+	 * WordPress's own key check and reset: the key is single-use and expires,
+	 * and `reset_password` fires `after_password_reset`, which also marks the
+	 * address verified. Every session the account had is ended — a reset is
+	 * what somebody does when they think the password is out.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function reset_password( WP_REST_Request $request ) {
+		$limited = $this->check_limit( 'reset', self::RESET_LIMIT );
+		if ( $limited instanceof WP_Error ) {
+			return $limited;
+		}
+
+		$password = (string) $request->get_param( 'password' );
+		if ( strlen( $password ) < 8 ) {
+			return new WP_Error( 'AUTH_ERROR', __( 'Yeni şifre en az 8 karakter olmalı.', 'animeh' ), array( 'status' => 400 ) );
+		}
+
+		$user = check_password_reset_key( (string) $request->get_param( 'key' ), (string) $request->get_param( 'login' ) );
+		if ( ! $user instanceof WP_User ) {
+			$this->count_attempt( 'reset' );
+
+			return new WP_Error(
+				'RESET_KEY_INVALID',
+				__( 'Şifre sıfırlama bağlantısı geçersiz ya da süresi dolmuş. Yeni bir bağlantı iste.', 'animeh' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		reset_password( $user, $password );
+		( new TokenRepository() )->revoke_all( (int) $user->ID );
+		( new LogRepository() )->record( 'info', 'AUTH_PASSWORD_RESET', 'Şifre sıfırlandı', array(), (int) $user->ID );
+
+		return new WP_REST_Response(
+			array(
+				'ok'      => true,
+				'message' => __( 'Şifren değişti. Yeni şifrenle giriş yapabilirsin.', 'animeh' ),
 			)
 		);
 	}
@@ -789,6 +858,9 @@ final class AuthController {
 				'registration_open' => self::registration_is_open(),
 				'email_verification' => EmailVerification::enabled(),
 				'site_name'         => (string) get_bloginfo( 'name' ),
+				// The web site's address, so a shared link or a "continue in
+				// the browser" button has somewhere to go. '' when unset.
+				'web_url'           => WebSite::url(),
 				// Not a secret: these are the values every Android app ships
 				// inside its google-services.json, and what protects the data
 				// is Firebase's security rules. Serving them is what lets the
@@ -897,11 +969,11 @@ final class AuthController {
 	 * Who is making this request, for limiting purposes.
 	 */
 	private function actor(): string {
-		// REMOTE_ADDR only. A forwarded-for header is set by the client unless
-		// a proxy overwrites it, so trusting one here would let an attacker
-		// pick a fresh identity per request and defeat the limit entirely.
-		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['REMOTE_ADDR'] ) ) : 'unknown';
-
-		return $ip;
+		// REMOTE_ADDR, never X-Forwarded-For: that header is set by the
+		// client unless a proxy overwrites it, so trusting it would let an
+		// attacker pick a fresh identity per request and defeat the limit.
+		// The one exception is a Cloudflare proxy that proves itself with the
+		// operator's key; WebSite::client_ip decides that.
+		return WebSite::client_ip();
 	}
 }

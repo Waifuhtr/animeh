@@ -43,6 +43,7 @@ use Animeh\Rest\ShortsReportsController;
 use Animeh\Rest\StorageController;
 use Animeh\Rest\TestController;
 use Animeh\Rest\UserPrivacy;
+use Animeh\Rest\WebSite;
 use Animeh\Storage\CatalogSchema;
 use Animeh\Storage\EmailVerification;
 use Animeh\Storage\Mailer;
@@ -93,6 +94,10 @@ final class Plugin {
 
 		// The WordPress user list names the administrator's login to anyone.
 		UserPrivacy::register();
+
+		// The separate web site: CORS allow-list, edge caching of the public
+		// catalogue, web links, and the client address behind its proxy.
+		WebSite::register();
 
 		// The live host has PHP's mail() switched off; without this nothing
 		// the site sends — verification codes, password resets — leaves it.

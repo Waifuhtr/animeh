@@ -135,6 +135,11 @@ function untrailingslashit( $s ) { return rtrim( (string) $s, '/' ); }
 function add_query_arg( $args, $url = '' ) { return $url . '?' . http_build_query( (array) $args ); }
 function wp_parse_url( $u, $c = -1 ) { return parse_url( $u, $c ); }
 function home_url( $p = '' ) { return 'https://site' . $p; }
+function site_url( $p = '' ) { return 'https://site' . $p; }
+function wp_unslash( $v ) { return is_string( $v ) ? stripslashes( $v ) : $v; }
+function wp_salt( $scheme = 'auth' ) { return 'smoke-salt-' . $scheme; }
+function get_http_origin() { return (string) ( $_SERVER['HTTP_ORIGIN'] ?? '' ); }
+function rest_send_cors_headers( $value ) { $GLOBALS['__cors_sent'] = true; return $value; }
 function rest_url( $p = '' ) { return 'https://site/wp-json/' . $p; }
 function get_bloginfo( $k ) { return 'site'; }
 function wp_remote_get( $url, $args = array() ) { return animeh_http( (string) $url, $args ); }
@@ -352,12 +357,20 @@ class WP_REST_Response {
 	public function get_data() { return $this->data; }
 	public function header( $k, $v, $replace = true ) { $this->headers[ $k ] = $v; }
 	public function set_status( $s ) { $this->status = (int) $s; }
+	public function get_status() { return $this->status; }
+	public function get_headers() { return $this->headers; }
+	public string $matched_route = '';
+	public function set_matched_route( $r ) { $this->matched_route = (string) $r; }
+	public function get_matched_route() { return $this->matched_route; }
 }
 class WP_REST_Request {
 	public function __construct( private array $params = array() ) {}
 	public function get_param( $k ) { return $this->params[ $k ] ?? null; }
 	public function get_file_params() { return array(); }
-	public function get_header( $k ) { return ''; }
+	public string $method = 'GET';
+	public array $headers = array();
+	public function get_header( $k ) { return (string) ( $this->headers[ $k ] ?? '' ); }
+	public function get_method() { return $this->method; }
 }
 class WP_REST_Server {
 	const READABLE = 'GET';

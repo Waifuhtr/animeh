@@ -241,6 +241,33 @@ cron'uyla gönderilir; ayrıntı [`docs/10-animehtok.md`](10-animehtok.md).
 | `GET /admin/shorts/reports?status=open\|dismissed\|removed\|all` | şikâyet kuyruğu (video/yorum `target` önizlemesiyle) |
 | `POST /admin/shorts/reports/{id}/resolve` | çözümleme (`action: dismiss\|remove`) |
 
+### Web sitesi (0.7.1)
+
+Ayrı web sitesi (KuroBox, `https://kurobox.xyz`) aynı API'yi tarayıcıdan
+kullanıyor. Kod `Rest/WebSite.php` (WordPress tarafı) ve saf yardımcılar
+`Support/WebOrigins`, `Support/HttpCache`, `Support/CloudflareIp`.
+
+| | |
+| --- | --- |
+| `GET /catalog/works/{slug\|id}/episodes/{numara}` | açık; `10.5` gibi ondalık numara, `?season=` (yoksa en erken sezon). `{work, episode, next, previous}` |
+| `GET /catalog/sitemap?kind=&page=` | açık; `{items: [{slug, kind, updated_at}], page, per_page: 1000, total, pages}` |
+| `POST /auth/password/reset` | açık; `{login, key, password}` → e-postadaki bağlantıyı bitirir, bütün oturumları kapatır. Hata `RESET_KEY_INVALID` (400), `RATE_LIMITED` |
+
+- **CORS:** WordPress'in `rest_send_cors_headers`'ı izinli listeye bakan
+  `WebSite::send_cors` ile değiştirildi. Liste Entegrasyonlar → Web sitesi;
+  boş liste = eski davranış (her köken yansıtılır). Sitenin kendi adresi hep
+  izinli. `*` bir ya da daha çok ana bilgisayar etiketi demek.
+- **Önbellek:** `rest_post_dispatch` (öncelik 99) açık katalog GET
+  yanıtlarına `public, max-age=0, s-maxage=N` + zayıf ETag ekler;
+  `If-None-Match` eşleşirse 304 ve `rest_pre_serve_request` gövdeyi bastırır.
+  Token ya da çerez oturumu varsa `private, no-store`.
+- **Web bağlantıları:** `X-Animeh-Client: web` → şifre sıfırlama e-postası
+  `<site>/sifre-sifirla?key=&login=`, oda bağlantısı `<site>/oda/KOD`.
+  E-posta doğrulaması kodla yapıldığı için bağlantısı yok.
+- **Vekil IP:** `REMOTE_ADDR` Cloudflare aralığındaysa ve
+  `X-Animeh-Proxy-Key` kayıtlı anahtarın HMAC'iyle eşleşiyorsa giriş/kayıt
+  sınırı `CF-Connecting-IP`'ye göre sayılır.
+
 ### AnimehTok hata kodları
 
 | Kod | HTTP | Anlam |

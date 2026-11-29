@@ -112,6 +112,43 @@ final class CatalogController {
 			)
 		);
 
+		// The web site's episode pages are addressed by slug and number
+		// (`/izle/one-piece/1071`), not by row id: the address is what a
+		// search engine and a person keep, and a row id means nothing to
+		// either. Decimal numbers (10.5) are real chapters.
+		register_rest_route(
+			$namespace,
+			'/catalog/works/(?P<id>[\w-]+)/episodes/(?P<number>\d+(?:\.\d{1,2})?)',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'episode_by_number' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'season' => array( 'type' => 'integer', 'default' => 0, 'sanitize_callback' => 'absint' ),
+				),
+			)
+		);
+
+		// Every published work, a thousand per page, for the web site's
+		// sitemap.xml. Only what a sitemap needs.
+		register_rest_route(
+			$namespace,
+			'/catalog/sitemap',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'sitemap' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'kind' => array(
+						'type'    => 'string',
+						'default' => '',
+						'enum'    => array( '', CatalogSchema::KIND_ANIME, CatalogSchema::KIND_MANGA, CatalogSchema::KIND_NOVEL ),
+					),
+					'page' => array( 'type' => 'integer', 'default' => 1, 'sanitize_callback' => 'absint' ),
+				),
+			)
+		);
+
 		register_rest_route(
 			$namespace,
 			'/catalog/home',
@@ -276,6 +313,81 @@ final class CatalogController {
 		}
 
 		return new WP_REST_Response( $payload );
+	}
+
+	/**
+	 * Works per sitemap page.
+	 */
+	public const SITEMAP_PAGE = 1000;
+
+	/**
+	 * One episode or chapter by its work's slug (or id) and its number.
+	 *
+	 * A number can exist in more than one season; `?season=` picks one, and
+	 * without it the earliest season wins — which is the only season most
+	 * works have.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function episode_by_number( WP_REST_Request $request ) {
+		$repo  = new CatalogRepository();
+		$ident = (string) $request->get_param( 'id' );
+		$work  = ctype_digit( $ident ) ? $repo->work( (int) $ident ) : $repo->work_by_slug( $ident );
+
+		$manage = Permissions::current_user_can_manage();
+		if ( null === $work || ( empty( $work['published'] ) && ! $manage ) ) {
+			return $this->not_found();
+		}
+
+		$number  = ChapterNumber::parse( (string) $request->get_param( 'number' ) );
+		$episode = $repo->episode_at( (int) $work['id'], $number, (int) $request->get_param( 'season' ), $manage );
+
+		if ( null === $episode ) {
+			return $this->not_found();
+		}
+
+		$next     = $repo->adjacent_episode( $episode, 1 );
+		$previous = $repo->adjacent_episode( $episode, -1 );
+
+		return new WP_REST_Response(
+			array(
+				'work'     => self::work_payload( $work ),
+				'episode'  => self::episode_payload( $episode ),
+				'next'     => null !== $next ? self::episode_payload( array_merge( $next, array( 'work_kind' => (string) $work['kind'] ) ) ) : null,
+				'previous' => null !== $previous ? self::episode_payload( array_merge( $previous, array( 'work_kind' => (string) $work['kind'] ) ) ) : null,
+			)
+		);
+	}
+
+	/**
+	 * A page of the sitemap: slug, kind and last change of published works.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function sitemap( WP_REST_Request $request ): WP_REST_Response {
+		$page   = max( 1, (int) $request->get_param( 'page' ) );
+		$kind   = (string) $request->get_param( 'kind' );
+		$result = ( new CatalogRepository() )->sitemap( $kind, $page, self::SITEMAP_PAGE );
+
+		$items = array();
+		foreach ( $result['items'] as $row ) {
+			$items[] = array(
+				'slug'       => (string) $row['slug'],
+				'kind'       => (string) $row['kind'],
+				'updated_at' => (string) $row['updated_at'],
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'items'    => $items,
+				'page'     => $page,
+				'per_page' => self::SITEMAP_PAGE,
+				'total'    => $result['total'],
+				'pages'    => (int) ceil( $result['total'] / self::SITEMAP_PAGE ),
+			)
+		);
 	}
 
 	/**

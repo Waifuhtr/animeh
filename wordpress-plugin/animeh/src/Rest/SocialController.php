@@ -938,6 +938,12 @@ final class SocialController {
 	 * @param string $code Room code.
 	 */
 	public static function room_link( string $code ): string {
+		// A room opened from the web site is shared as a web-site link: the
+		// person it is sent to may well not have the app.
+		if ( WebSite::is_web_request() ) {
+			return WebSite::link( WebSite::ROOM_PATH . rawurlencode( $code ) );
+		}
+
 		return home_url( '/oda/' . rawurlencode( $code ) );
 	}
 

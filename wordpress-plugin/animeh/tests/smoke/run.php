@@ -63,6 +63,12 @@ function step( string $name, callable $body ): void {
 
 $wpdb = $GLOBALS['wpdb'];
 
+function same_values( array $want, array $got ): void {
+	if ( $want !== $got ) {
+		throw new RuntimeException( var_export( $want, true ) . ' bekleniyordu, ' . var_export( $got, true ) . ' geldi' );
+	}
+}
+
 /* ── Every class loads ───────────────────────────────────────────────── */
 
 echo "\nSınıflar yükleniyor\n";
@@ -1997,6 +2003,216 @@ require __DIR__ . '/tok_library.php';
 require __DIR__ . '/tok_phase2.php';
 require __DIR__ . '/tok_feed.php';
 require __DIR__ . '/tok_phase3.php';
+
+/* ── Web sitesi (KuroBox): önbellek, CORS, bağlantılar, vekil IP ───── */
+
+echo "\nWeb sitesi — önbellek, CORS, bağlantılar\n";
+
+$web_reset = static function (): void {
+	unset(
+		$_SERVER['HTTP_AUTHORIZATION'],
+		$_SERVER['HTTP_X_ANIMEH_CLIENT'],
+		$_SERVER['HTTP_X_ANIMEH_PROXY_KEY'],
+		$_SERVER['HTTP_CF_CONNECTING_IP'],
+		$_SERVER['HTTP_ORIGIN']
+	);
+	unset(
+		$GLOBALS['__options'][ \Animeh\Rest\WebSite::ORIGINS_OPTION ],
+		$GLOBALS['__options'][ \Animeh\Rest\WebSite::URL_OPTION ],
+		$GLOBALS['__options'][ \Animeh\Rest\WebSite::PROXY_KEY_OPTION ]
+	);
+	\Animeh\Rest\Auth::reset();
+};
+
+$web_get = static function ( string $route, array $headers = array() ): array {
+	$response = new WP_REST_Response( array( 'items' => array( 1, 2 ) ), 200 );
+	$response->set_matched_route( $route );
+	$request          = new WP_REST_Request();
+	$request->headers = $headers;
+
+	return array( \Animeh\Rest\WebSite::cache_headers( $response, new WP_REST_Server(), $request ), $response );
+};
+
+step(
+	'yeni katalog uçları kayıtlı',
+	static function (): void {
+		// Earlier sections clear the list; register the two owners again.
+		$GLOBALS['__routes'] = array();
+		( new \Animeh\Rest\CatalogController() )->register_routes();
+		( new \Animeh\Rest\AuthController() )->register_routes();
+
+		foreach ( array( '/catalog/works/(?P<id>[\w-]+)/episodes/(?P<number>\d+(?:\.\d{1,2})?)', '/catalog/sitemap', '/auth/password/reset' ) as $route ) {
+			if ( ! in_array( $route, $GLOBALS['__routes'], true ) ) {
+				throw new RuntimeException( 'kayıtlı değil: ' . $route );
+			}
+		}
+		if ( 1 !== preg_match( '#^/catalog/works/(?P<id>[\w-]+)/episodes/(?P<number>\d+(?:\.\d{1,2})?)$#', '/catalog/works/one-piece/episodes/10.5' ) ) {
+			throw new RuntimeException( 'ondalık numara rotaya uymuyor' );
+		}
+	}
+);
+
+step(
+	'imzasız katalog yanıtı paylaşımlı önbelleğe uygun ve ETag taşıyor',
+	static function () use ( $web_reset, $web_get ): void {
+		$web_reset();
+		[ $out ] = $web_get( '/animeh/v1/catalog/home' );
+
+		if ( 'public, max-age=0, s-maxage=60' !== ( $out->headers['Cache-Control'] ?? '' ) ) {
+			throw new RuntimeException( 'Cache-Control: ' . var_export( $out->headers['Cache-Control'] ?? null, true ) );
+		}
+		if ( ! str_starts_with( (string) ( $out->headers['ETag'] ?? '' ), 'W/"' ) ) {
+			throw new RuntimeException( 'ETag yok' );
+		}
+		[ $genres ] = $web_get( '/animeh/v1/catalog/genres' );
+		if ( 'public, max-age=0, s-maxage=3600' !== ( $genres->headers['Cache-Control'] ?? '' ) ) {
+			throw new RuntimeException( 'genres ömrü yanlış' );
+		}
+	}
+);
+
+step(
+	'aynı ETag ile gelen istek gövdesiz 304 alıyor',
+	static function () use ( $web_reset, $web_get ): void {
+		$web_reset();
+		[ $first ] = $web_get( '/animeh/v1/catalog/works' );
+		[ $second ] = $web_get( '/animeh/v1/catalog/works', array( 'if_none_match' => $first->headers['ETag'] ) );
+
+		if ( 304 !== $second->get_status() || null !== $second->get_data() ) {
+			throw new RuntimeException( '304 gelmedi: ' . $second->get_status() );
+		}
+		if ( ( $second->headers['ETag'] ?? '' ) !== $first->headers['ETag'] ) {
+			throw new RuntimeException( '304 ETag taşımıyor' );
+		}
+		if ( true !== \Animeh\Rest\WebSite::serve_not_modified( false, $second ) ) {
+			throw new RuntimeException( '304 gövdesi bastırılmıyor' );
+		}
+		if ( false !== \Animeh\Rest\WebSite::serve_not_modified( false, $first ) ) {
+			throw new RuntimeException( '200 gövdesi bastırıldı' );
+		}
+	}
+);
+
+step(
+	'token taşıyan istek private, no-store; kişisel uçlar hiç dokunulmuyor',
+	static function () use ( $web_reset, $web_get ): void {
+		$web_reset();
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ahp_' . str_repeat( 'a', 43 );
+		[ $out ] = $web_get( '/animeh/v1/catalog/home' );
+		$web_reset();
+
+		if ( 'private, no-store' !== ( $out->headers['Cache-Control'] ?? '' ) || isset( $out->headers['ETag'] ) ) {
+			throw new RuntimeException( 'tokenlı yanıt: ' . var_export( $out->headers, true ) );
+		}
+
+		[ $me ] = $web_get( '/animeh/v1/me' );
+		if ( array() !== $me->headers ) {
+			throw new RuntimeException( '/me başlık aldı' );
+		}
+	}
+);
+
+step(
+	'CORS: varsayılan liste, sitenin kendisi, boş liste = eski davranış',
+	static function () use ( $web_reset ): void {
+		$web_reset();
+		$allowed = static fn( string $o ): bool => \Animeh\Rest\WebSite::origin_allowed( $o );
+
+		if ( ! $allowed( 'https://kurobox.xyz' ) || ! $allowed( 'https://site' ) || $allowed( 'https://evil.example' ) ) {
+			throw new RuntimeException( 'varsayılan liste yanlış' );
+		}
+
+		\Animeh\Rest\WebSite::save_origins( "https://ornek.dev\nhttps://yol.dev/x" );
+		if ( array( 'https://ornek.dev' ) !== \Animeh\Rest\WebSite::origins() || $allowed( 'https://kurobox.xyz' ) ) {
+			throw new RuntimeException( 'kaydedilen liste uygulanmadı' );
+		}
+
+		\Animeh\Rest\WebSite::save_origins( '' );
+		if ( ! $allowed( 'https://herhangi.example' ) ) {
+			throw new RuntimeException( 'boş liste her kökeni yansıtmıyor' );
+		}
+
+		$web_reset();
+		$GLOBALS['__cors_sent']  = false;
+		$_SERVER['HTTP_ORIGIN'] = 'https://evil.example';
+		\Animeh\Rest\WebSite::send_cors( false );
+		$blocked = $GLOBALS['__cors_sent'];
+		$_SERVER['HTTP_ORIGIN'] = 'https://www.kurobox.xyz';
+		\Animeh\Rest\WebSite::send_cors( false );
+		$web_reset();
+
+		if ( $blocked || ! $GLOBALS['__cors_sent'] ) {
+			throw new RuntimeException( 'send_cors izin kararını uygulamıyor' );
+		}
+	}
+);
+
+step(
+	'web isteğinde oda ve şifre sıfırlama bağlantıları web sitesine gidiyor',
+	static function () use ( $web_reset ): void {
+		$web_reset();
+		if ( 'https://site/oda/ABC123' !== \Animeh\Rest\SocialController::room_link( 'ABC123' ) ) {
+			throw new RuntimeException( 'uygulama bağlantısı değişti' );
+		}
+
+		$_SERVER['HTTP_X_ANIMEH_CLIENT'] = 'web';
+		$room = \Animeh\Rest\SocialController::room_link( 'ABC123' );
+
+		$mail = "Sıfırlamak için:\n\nhttps://site/wp-login.php?action=rp&key=K3y&login=ali%20veli&wp_lang=tr_TR\n\nTeşekkürler";
+		$kept = \Animeh\Rest\WebSite::reset_message( $mail, 'K3y', 'ali veli' );
+		\Animeh\Rest\WebSite::mark_web_reset( true );
+		$web = \Animeh\Rest\WebSite::reset_message( $mail, 'K3y', 'ali veli' );
+		\Animeh\Rest\WebSite::mark_web_reset( false );
+		$web_reset();
+
+		if ( 'https://kurobox.xyz/oda/ABC123' !== $room ) {
+			throw new RuntimeException( 'web oda bağlantısı: ' . $room );
+		}
+		if ( $kept !== $mail ) {
+			throw new RuntimeException( 'işaretsiz sıfırlama e-postası değişti' );
+		}
+		if ( ! str_contains( $web, 'https://kurobox.xyz/sifre-sifirla?key=K3y&login=ali%20veli' ) || str_contains( $web, 'wp-login.php' ) ) {
+			throw new RuntimeException( 'web e-postası: ' . $web );
+		}
+	}
+);
+
+step(
+	'vekil IP yalnız Cloudflare ağı + doğru anahtarla değişiyor',
+	static function () use ( $web_reset ): void {
+		$web_reset();
+		$saved_remote = $_SERVER['REMOTE_ADDR'] ?? null;
+
+		$_SERVER['REMOTE_ADDR']           = '172.68.10.10';
+		$_SERVER['HTTP_CF_CONNECTING_IP'] = '203.0.113.7';
+		$_SERVER['HTTP_X_ANIMEH_PROXY_KEY'] = 'gizli-anahtar';
+		$no_key = \Animeh\Rest\WebSite::client_ip();
+
+		\Animeh\Rest\WebSite::save_proxy_key( 'gizli-anahtar' );
+		$good = \Animeh\Rest\WebSite::client_ip();
+
+		$_SERVER['HTTP_X_ANIMEH_PROXY_KEY'] = 'yanlis';
+		$wrong = \Animeh\Rest\WebSite::client_ip();
+
+		$_SERVER['HTTP_X_ANIMEH_PROXY_KEY'] = 'gizli-anahtar';
+		$_SERVER['REMOTE_ADDR']             = '198.51.100.2';
+		$outside = \Animeh\Rest\WebSite::client_ip();
+
+		$stored = (string) get_option( \Animeh\Rest\WebSite::PROXY_KEY_OPTION, '' );
+
+		if ( null === $saved_remote ) {
+			unset( $_SERVER['REMOTE_ADDR'] );
+		} else {
+			$_SERVER['REMOTE_ADDR'] = $saved_remote;
+		}
+		$web_reset();
+
+		same_values( array( '172.68.10.10', '203.0.113.7', '172.68.10.10', '198.51.100.2' ), array( $no_key, $good, $wrong, $outside ) );
+		if ( str_contains( $stored, 'gizli-anahtar' ) ) {
+			throw new RuntimeException( 'anahtar düz metin saklandı' );
+		}
+	}
+);
 
 echo "\n" . $passed . '/' . ( $passed + $failures ) . " kontrol geçti\n";
 

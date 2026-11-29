@@ -676,6 +676,54 @@ step(
 	}
 );
 
+echo "\nWeb sitesi — slug + numara ve site haritası\n";
+
+// 2.5: ondalık bölüm. Tamsayıya çevrilen eski komşu sorgusu 2'den sonrası
+// diye 2.5'i, 2.5'ten sonrası diye de yine 2.5'i buluyordu.
+$episode( 207, 103, 2.5 );
+
+step(
+	'bölüm tam numarasıyla bulunuyor, ondalık dahil',
+	static function (): void {
+		$repo = new \Animeh\Storage\CatalogRepository();
+
+		same( 207, (int) ( $repo->episode_at( 103, 2.5 )['id'] ?? 0 ), '2.5' );
+		same( 205, (int) ( $repo->episode_at( 103, 2.0 )['id'] ?? 0 ), '2' );
+		same( null, $repo->episode_at( 103, 9.0 ), 'olmayan numara' );
+		same( null, $repo->episode_at( 103, 2.5, 2 ), 'olmayan sezon' );
+		same( 'manga', (string) ( $repo->episode_at( 103, 2.5 )['work_kind'] ?? '' ), 'eser türü birleşmede geliyor' );
+	}
+);
+
+step(
+	'komşu bölüm ondalık numarayı atlamıyor ve kendini bulmuyor',
+	static function (): void {
+		$repo = new \Animeh\Storage\CatalogRepository();
+		$half = $repo->episode( 207 );
+
+		same( 207, (int) ( $repo->adjacent_episode( $repo->episode( 205 ), 1 )['id'] ?? 0 ), '2 → 2.5' );
+		same( 206, (int) ( $repo->adjacent_episode( $half, 1 )['id'] ?? 0 ), '2.5 → 3' );
+		same( 205, (int) ( $repo->adjacent_episode( $half, -1 )['id'] ?? 0 ), '2.5 ← 2' );
+		same( 207, (int) ( $repo->adjacent_episode( $repo->episode( 206 ), -1 )['id'] ?? 0 ), '3 ← 2.5' );
+	}
+);
+
+step(
+	'site haritası yayımlanmış eserleri sayfalıyor',
+	static function (): void {
+		$repo = new \Animeh\Storage\CatalogRepository();
+
+		$first = $repo->sitemap( '', 1, 2 );
+		same( 3, $first['total'], 'toplam' );
+		same( array( 'anime-a', 'anime-b' ), array_column( $first['items'], 'slug' ), 'ilk sayfa' );
+		same( array( 'manga-c' ), array_column( $repo->sitemap( '', 2, 2 )['items'], 'slug' ), 'ikinci sayfa' );
+
+		$manga = $repo->sitemap( 'manga', 1, 1000 );
+		same( 1, $manga['total'], 'manga toplamı' );
+		same( array( 'slug', 'kind', 'updated_at' ), array_keys( $manga['items'][0] ), 'yalnız gereken alanlar' );
+	}
+);
+
 echo "\nAltyazı fontları — eklendiği anda toplanıyor\n";
 
 $GLOBALS['__delta'] = array();

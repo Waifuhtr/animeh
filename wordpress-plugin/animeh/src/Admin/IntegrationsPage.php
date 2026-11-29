@@ -22,6 +22,7 @@ use Animeh\Storage\AdSettings;
 use Animeh\Storage\AppUpdateSettings;
 use Animeh\Rest\AuthController;
 use Animeh\Rest\Permissions;
+use Animeh\Rest\WebSite;
 use Animeh\Storage\FirebaseClient;
 use Animeh\Storage\TenraiClient;
 use Animeh\Storage\TmdbClient;
@@ -336,6 +337,52 @@ final class IntegrationsPage {
 								<button type="submit" name="mail_test" value="1" class="button">
 									<?php esc_html_e( 'Kendime test e-postası gönder', 'animeh' ); ?>
 								</button>
+							</p>
+						</td>
+					</tr>
+				</table>
+
+				<h2><?php esc_html_e( 'Web sitesi', 'animeh' ); ?></h2>
+				<p class="description">
+					<?php esc_html_e( 'API\'yi kullanan ayrı web sitesi (KuroBox). Uygulamayı etkilemez: uygulama tarayıcı olmadığı için CORS kurallarına tabi değildir.', 'animeh' ); ?>
+				</p>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><label for="animeh-web-url"><?php esc_html_e( 'Web sitesi adresi', 'animeh' ); ?></label></th>
+						<td>
+							<input type="url" id="animeh-web-url" name="web_url" class="regular-text"
+								value="<?php echo esc_attr( WebSite::url() ); ?>"
+								placeholder="<?php echo esc_attr( WebSite::DEFAULT_URL ); ?>">
+							<p class="description">
+								<?php esc_html_e( '`X-Animeh-Client: web` başlığıyla gelen isteklerde şifre sıfırlama e-postasındaki bağlantı (/sifre-sifirla?key=…&login=…) ve oda davet bağlantısı (/oda/KOD) bu adrese gider. Boş bırakırsan hep bu sunucunun adresi kullanılır.', 'animeh' ); ?>
+							</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="animeh-web-origins"><?php esc_html_e( 'İzinli alan adları (CORS)', 'animeh' ); ?></label></th>
+						<td>
+							<textarea id="animeh-web-origins" name="web_origins" rows="5" class="large-text code"><?php echo esc_textarea( implode( "\n", WebSite::origins() ) ); ?></textarea>
+							<p class="description">
+								<?php esc_html_e( 'Satır başına bir köken (https://alan.adi, yol yok). Ana bilgisayar adında * kullanılabilir: https://*.kurobox.pages.dev. Bu sitenin kendi adresi her zaman izinlidir. Listeyi tamamen boşaltırsan eski davranışa dönülür: her köken yansıtılır.', 'animeh' ); ?>
+							</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="animeh-web-proxy-key"><?php esc_html_e( 'Vekil anahtarı', 'animeh' ); ?></label></th>
+						<td>
+							<input type="password" id="animeh-web-proxy-key" name="web_proxy_key" class="regular-text" autocomplete="new-password"
+								placeholder="<?php echo esc_attr( WebSite::has_proxy_key() ? __( 'Kayıtlı — değiştirmek için yeni anahtar gir', 'animeh' ) : __( 'Tanımlı değil', 'animeh' ) ); ?>">
+							<p>
+								<button type="submit" name="web_proxy_generate" value="1" class="button"><?php esc_html_e( 'Yeni anahtar üret', 'animeh' ); ?></button>
+								<?php if ( WebSite::has_proxy_key() ) : ?>
+									<label style="margin-left:1em">
+										<input type="checkbox" name="web_proxy_remove" value="1">
+										<?php esc_html_e( 'Anahtarı kaldır', 'animeh' ); ?>
+									</label>
+								<?php endif; ?>
+							</p>
+							<p class="description">
+								<?php esc_html_e( 'Giriş ve kayıt denemeleri IP başına sınırlıdır. Web sitesi istekleri Cloudflare üzerinden (Pages Function) iletirse, istek Cloudflare ağından gelip X-Animeh-Proxy-Key başlığı bu anahtarla eşleştiğinde ziyaretçinin CF-Connecting-IP adresi sayılır. Anahtarın yalnız özeti saklanır; üretilen anahtar bir kez gösterilir. Boş bırakırsan kayıtlı anahtar korunur.', 'animeh' ); ?>
 							</p>
 						</td>
 					</tr>
@@ -780,6 +827,28 @@ final class IntegrationsPage {
 			$notices[] = $tested instanceof WP_Error
 				? array( 'type' => 'error', 'text' => sprintf( /* translators: %s: error. */ __( 'Test e-postası gönderilemedi: %s', 'animeh' ), $tested->get_error_message() ) )
 				: array( 'type' => 'success', 'text' => sprintf( /* translators: %s: address. */ __( 'Test e-postası %s adresine gönderildi. Gelen kutusunda yoksa spam klasörüne de bak.', 'animeh' ), $me->user_email ) );
+		}
+
+		if ( isset( $_POST['web_url'] ) ) {
+			WebSite::save_url( (string) wp_unslash( $_POST['web_url'] ) );
+		}
+		if ( isset( $_POST['web_origins'] ) ) {
+			WebSite::save_origins( (string) wp_unslash( $_POST['web_origins'] ) );
+		}
+
+		if ( isset( $_POST['web_proxy_generate'] ) ) {
+			$generated = WebSite::generate_proxy_key();
+			WebSite::save_proxy_key( $generated );
+
+			$notices[] = array(
+				'type' => 'warning',
+				/* translators: %s: the new key. */
+				'text' => sprintf( __( 'Yeni vekil anahtarı (yalnız şimdi gösteriliyor, web sitesinin gizli değişkenine kaydet): %s', 'animeh' ), $generated ),
+			);
+		} elseif ( isset( $_POST['web_proxy_remove'] ) ) {
+			WebSite::save_proxy_key( '' );
+		} elseif ( isset( $_POST['web_proxy_key'] ) && '' !== trim( (string) wp_unslash( $_POST['web_proxy_key'] ) ) ) {
+			WebSite::save_proxy_key( (string) wp_unslash( $_POST['web_proxy_key'] ) );
 		}
 
 		$fingerprints = AppLinks::save(

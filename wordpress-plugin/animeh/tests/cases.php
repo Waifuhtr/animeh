@@ -3229,3 +3229,87 @@ describe( 'Schedule', static function () {
 		same( null, \Animeh\Support\Schedule::normalize( '', $now ), 'boş metin kabul edildi' );
 	} );
 } );
+
+describe( 'WebOrigins', static function () {
+	it( 'listeyi temizliyor: yol, sorgu ve sınırsız joker düşüyor', static function () {
+		$list = \Animeh\Support\WebOrigins::parse( "https://KuroBox.xyz/\nhttps://www.kurobox.xyz, https://*.kurobox.pages.dev\nhttps://kurobox.xyz/yol\n*\nhttps://*\nhttps://*.\nftp://x.com\nhttp://localhost:5173\nhttps://kurobox.xyz" );
+
+		same(
+			array( 'https://kurobox.xyz', 'https://www.kurobox.xyz', 'https://*.kurobox.pages.dev', 'http://localhost:5173' ),
+			$list,
+			'temizlenmiş liste beklenen değil'
+		);
+	} );
+
+	it( 'kökenleri desenle eşleştiriyor', static function () {
+		$list = \Animeh\Support\WebOrigins::DEFAULTS;
+
+		ok( \Animeh\Support\WebOrigins::allows( 'https://kurobox.xyz', $list ), 'ana alan reddedildi' );
+		ok( \Animeh\Support\WebOrigins::allows( 'https://WWW.kurobox.xyz/', $list ), 'www reddedildi' );
+		ok( \Animeh\Support\WebOrigins::allows( 'https://abc123.kurobox.pages.dev', $list ), 'Pages önizlemesi reddedildi' );
+		ok( \Animeh\Support\WebOrigins::allows( 'https://kurobox-preview.hesap.workers.dev', $list ), 'Workers önizlemesi reddedildi' );
+		ok( ! \Animeh\Support\WebOrigins::allows( 'http://kurobox.xyz', $list ), 'http kabul edildi' );
+		ok( ! \Animeh\Support\WebOrigins::allows( 'https://kurobox.xyz.evil.com', $list ), 'sonek saldırısı kabul edildi' );
+		ok( ! \Animeh\Support\WebOrigins::allows( 'https://evilkurobox.xyz', $list ), 'önek saldırısı kabul edildi' );
+		ok( ! \Animeh\Support\WebOrigins::allows( 'https://kurobox.pages.dev', $list ), 'joker boş etiketle eşleşti' );
+		ok( ! \Animeh\Support\WebOrigins::allows( 'https://kurobox.xyz:8443', $list ), 'farklı port kabul edildi' );
+		ok( ! \Animeh\Support\WebOrigins::allows( 'null', $list ), 'null köken kabul edildi' );
+		ok( ! \Animeh\Support\WebOrigins::allows( '', $list ), 'boş köken kabul edildi' );
+	} );
+
+	it( 'bir adresin kökenini çıkarıyor', static function () {
+		same( 'https://oyunceviri.riaslink.fun', \Animeh\Support\WebOrigins::origin_of( 'https://Oyunceviri.riaslink.fun/wp/' ), 'köken yanlış' );
+		same( 'http://localhost:8080', \Animeh\Support\WebOrigins::origin_of( 'http://localhost:8080/x' ), 'portlu köken yanlış' );
+		same( '', \Animeh\Support\WebOrigins::origin_of( '/yalniz-yol' ), 'yol için köken üretildi' );
+	} );
+} );
+
+describe( 'HttpCache', static function () {
+	it( 'rotaya göre kenar ömrü veriyor', static function () {
+		$p = '/animeh/v1';
+
+		same( 60, \Animeh\Support\HttpCache::max_age( '/animeh/v1/catalog/home', $p ), 'home 60 değil' );
+		same( 300, \Animeh\Support\HttpCache::max_age( '/animeh/v1/catalog/works', $p ), 'works 300 değil' );
+		same( 300, \Animeh\Support\HttpCache::max_age( '/animeh/v1/catalog/works/(?P<id>[\w-]+)', $p ), 'works detayı 300 değil' );
+		same( 300, \Animeh\Support\HttpCache::max_age( '/animeh/v1/catalog/works/(?P<id>\d+)/episodes', $p ), 'bölümler 300 değil' );
+		same( 3600, \Animeh\Support\HttpCache::max_age( '/animeh/v1/catalog/genres', $p ), 'genres 3600 değil' );
+		same( 3600, \Animeh\Support\HttpCache::max_age( '/animeh/v1/catalog/sitemap', $p ), 'sitemap 3600 değil' );
+		same( 300, \Animeh\Support\HttpCache::max_age( '/animeh/v1/catalog/schedule', $p ), 'schedule 300 değil' );
+		same( 300, \Animeh\Support\HttpCache::max_age( '/animeh/v1/config', $p ), 'config 300 değil' );
+		same( null, \Animeh\Support\HttpCache::max_age( '/animeh/v1/episodes/(?P<id>\d+)/play', $p ), 'oynatma önbelleğe alındı' );
+		same( null, \Animeh\Support\HttpCache::max_age( '/animeh/v1/me', $p ), '/me önbelleğe alındı' );
+		same( null, \Animeh\Support\HttpCache::max_age( '/wp/v2/posts', $p ), 'başka ad alanı önbelleğe alındı' );
+		same( null, \Animeh\Support\HttpCache::max_age( '/animeh/v1/catalog/worksx', $p ), 'benzer adlı rota eşleşti' );
+	} );
+
+	it( 'zayıf ETag ve If-None-Match karşılaştırması', static function () {
+		$etag = \Animeh\Support\HttpCache::etag( '{"a":1}' );
+
+		ok( str_starts_with( $etag, 'W/"' ) && str_ends_with( $etag, '"' ), 'ETag zayıf biçimde değil' );
+		same( $etag, \Animeh\Support\HttpCache::etag( '{"a":1}' ), 'aynı gövde farklı ETag verdi' );
+		ok( $etag !== \Animeh\Support\HttpCache::etag( '{"a":2}' ), 'farklı gövde aynı ETag verdi' );
+
+		$strong = substr( $etag, 2 );
+		ok( \Animeh\Support\HttpCache::not_modified( $etag, $etag ), 'aynı ETag eşleşmedi' );
+		ok( \Animeh\Support\HttpCache::not_modified( $strong, $etag ), 'W/ olmadan eşleşmedi' );
+		ok( \Animeh\Support\HttpCache::not_modified( '"x", ' . $etag, $etag ), 'liste içinde eşleşmedi' );
+		ok( \Animeh\Support\HttpCache::not_modified( '*', $etag ), '* eşleşmedi' );
+		ok( ! \Animeh\Support\HttpCache::not_modified( '"baska"', $etag ), 'farklı ETag eşleşti' );
+		ok( ! \Animeh\Support\HttpCache::not_modified( '', $etag ), 'boş başlık eşleşti' );
+		same( 'public, max-age=0, s-maxage=60', \Animeh\Support\HttpCache::public_header( 60 ), 'Cache-Control yanlış' );
+	} );
+} );
+
+describe( 'CloudflareIp', static function () {
+	it( 'Cloudflare aralıklarını tanıyor', static function () {
+		ok( \Animeh\Support\CloudflareIp::contains( '104.16.1.1' ), '104.16/13 tanınmadı' );
+		ok( \Animeh\Support\CloudflareIp::contains( '172.71.255.255' ), '172.64/13 sonu tanınmadı' );
+		ok( \Animeh\Support\CloudflareIp::contains( '2a06:98c7::1' ), '2a06:98c0::/29 tanınmadı' );
+		ok( \Animeh\Support\CloudflareIp::contains( '162.159.0.1' ), '162.158/15 tanınmadı' );
+		ok( ! \Animeh\Support\CloudflareIp::contains( '172.72.0.1' ), '172.64/13 dışı kabul edildi' );
+		ok( ! \Animeh\Support\CloudflareIp::contains( '8.8.8.8' ), 'Google DNS Cloudflare sayıldı' );
+		ok( ! \Animeh\Support\CloudflareIp::contains( '2a06:98d0::1' ), '/29 dışı v6 kabul edildi' );
+		ok( ! \Animeh\Support\CloudflareIp::contains( 'yalan' ), 'geçersiz adres kabul edildi' );
+		ok( \Animeh\Support\CloudflareIp::valid( '203.0.113.9' ) && ! \Animeh\Support\CloudflareIp::valid( '1.2.3' ), 'adres doğrulaması yanlış' );
+	} );
+} );

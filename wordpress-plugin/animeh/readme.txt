@@ -55,6 +55,15 @@ tanımlayabilirsin.
 
 == Changelog ==
 
+= 0.7.1 =
+* Web sitesi (KuroBox) desteği. Entegrasyonlar'a yeni "Web sitesi" bölümü: site adresi (varsayılan https://kurobox.xyz), CORS izinli köken listesi ve Cloudflare vekil anahtarı.
+* CORS izinli liste: varsayılan `https://kurobox.xyz`, `https://www.kurobox.xyz`, `https://*.kurobox.pages.dev`, `https://kurobox-*.workers.dev`; sitenin kendi adresi hep izinli. Liste boşaltılırsa eski davranış (her `Origin` yansıtılır). `X-Animeh-Client` ve `If-None-Match` istek başlıkları, `ETag` yanıt başlığı CORS'a eklendi.
+* Kenar önbelleği: açık katalog GET yanıtları (`/catalog/home` 60 sn, `/catalog/works*` 300 sn, `/catalog/genres` ve `/catalog/sitemap` 3600 sn, `/catalog/schedule` ve `/config` 300 sn) `Cache-Control: public, max-age=0, s-maxage=N` ve zayıf ETag taşıyor; `If-None-Match` eşleşirse gövdesiz 304. Token ya da WordPress oturumuyla gelen isteklerde `private, no-store`.
+* Yeni açık uçlar: `GET /catalog/works/{slug|id}/episodes/{numara}` (ondalık numara, `?season=`; `{work, episode, next, previous}`) ve `GET /catalog/sitemap?kind=&page=` (yayımlanmış eserlerin `slug`, `kind`, `updated_at`'i, sayfa başı 1000).
+* Web bağlantıları: `X-Animeh-Client: web` başlıklı isteklerde şifre sıfırlama e-postası `<site>/sifre-sifirla?key=…&login=…` adresine, oda davet bağlantısı `<site>/oda/KOD` adresine gidiyor. Sıfırlamayı bitirmek için yeni `POST /auth/password/reset {login, key, password}` (IP başına 15 dk'da 10 hatalı deneme; başarılıysa bütün oturumlar kapanır). `/config` yanıtına `web_url` eklendi.
+* Giriş/kayıt hız sınırı: istek Cloudflare ağından geliyor ve `X-Animeh-Proxy-Key` kayıtlı vekil anahtarıyla eşleşiyorsa `CF-Connecting-IP` sayılır; anahtar yoksa davranış aynı (yalnız `REMOTE_ADDR`). Anahtarın yalnız HMAC özeti saklanır.
+* Düzeltme: ondalık numaralı bölümlerde (ör. 10.5) "sonraki/önceki bölüm" numarayı tamsayıya çevirdiği için 10.5'in sonrası yine 10.5 çıkıyordu; artık tam numarayla karşılaştırılıyor.
+
 = 0.7.0 =
 * AnimehTok TikTok güncellemesi: `ShortsSchema` v4 (20 tablo) ve `ShortsFeedSchema` v1 (izleme olayları, etiket ilgisi, İlgilenmiyorum, anahtar kelime filtreleri).
 * Kişiselleştirilmiş akış: `POST /shorts/events` toplu izleme olayları (≤ 50), `ShortsFeedRanker` (giriş yapmış kullanıcılarda 10 dk transient önbellekli), `tab=friends` (karşılıklı takip + boşsa öneriler), `GET /shorts/explore` (10 dk transient), `POST /shorts/{id}/not-interested`, `/me/shorts/keyword-filters`, `/me/shorts/feed/reset` ve `/me/shorts/history`.

@@ -567,6 +567,93 @@ final class CatalogRepository {
 	}
 
 	/**
+	 * One episode by its exact number, decimals included.
+	 *
+	 * @param int   $work_id             Work id.
+	 * @param float $number              Number, e.g. 10.5.
+	 * @param int   $season              Season, or 0 for the earliest that has it.
+	 * @param bool  $include_unpublished Whether drafts count.
+	 * @return array<string, mixed>|null
+	 */
+	public function episode_at( int $work_id, float $number, int $season = 0, bool $include_unpublished = false ): ?array {
+		global $wpdb;
+
+		$table   = CatalogSchema::episodes();
+		$works   = CatalogSchema::works();
+		$sources = CatalogSchema::sources();
+
+		// The number as the column stores it, DECIMAL(8,2), written out with
+		// two places so "10.5" and "10.50" are the same lookup.
+		$where  = array( 'e.work_id = %d', 'e.number = %s' );
+		$params = array( $work_id, number_format( $number, 2, '.', '' ) );
+
+		if ( $season > 0 ) {
+			$where[]  = 'e.season_number = %d';
+			$params[] = $season;
+		}
+		if ( ! $include_unpublished ) {
+			$where[] = 'e.published = 1';
+		}
+
+		$clause = implode( ' AND ', $where );
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+				"SELECT e.*, w.poster_url AS work_poster, w.kind AS work_kind,
+				        (SELECT COUNT(*) FROM {$sources} sv WHERE sv.episode_id = e.id AND sv.kind = 'video') AS video_sources,
+				        (SELECT COUNT(*) FROM {$sources} ss WHERE ss.episode_id = e.id AND ss.kind = 'subtitle') AS subtitle_sources,
+				        (SELECT COUNT(*) FROM {$sources} sp WHERE sp.episode_id = e.id AND sp.kind = 'page') AS page_count
+				 FROM {$table} e
+				 LEFT JOIN {$works} w ON w.id = e.work_id
+				 WHERE {$clause}
+				 ORDER BY e.season_number ASC
+				 LIMIT 1",
+				$params
+			),
+			ARRAY_A
+		);
+
+		return is_array( $row ) ? $row : null;
+	}
+
+	/**
+	 * Published works for a sitemap page, oldest first so pages stay stable.
+	 *
+	 * @param string $kind     anime/manga/novel, or '' for all.
+	 * @param int    $page     1-based page.
+	 * @param int    $per_page Rows per page.
+	 * @return array{items: array<int, array<string, mixed>>, total: int}
+	 */
+	public function sitemap( string $kind, int $page, int $per_page ): array {
+		global $wpdb;
+
+		$table  = CatalogSchema::works();
+		$where  = "published = 1 AND slug <> ''";
+		$params = array();
+
+		if ( '' !== $kind ) {
+			$where   .= ' AND kind = %s';
+			$params[] = $kind;
+		}
+
+		$count_sql = "SELECT COUNT(*) FROM {$table} WHERE {$where}";
+		$total     = (int) $wpdb->get_var( array() === $params ? $count_sql : $wpdb->prepare( $count_sql, $params ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+
+		$params[] = max( 1, $per_page );
+		$params[] = ( max( 1, $page ) - 1 ) * max( 1, $per_page );
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( "SELECT slug, kind, updated_at FROM {$table} WHERE {$where} ORDER BY id ASC LIMIT %d OFFSET %d", $params ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+			ARRAY_A
+		);
+
+		return array(
+			'items' => is_array( $rows ) ? $rows : array(),
+			'total' => $total,
+		);
+	}
+
+	/**
 	 * Episodes of a work, in broadcast order.
 	 *
 	 * @param int  $work_id             Work id.
@@ -639,19 +726,21 @@ final class CatalogRepository {
 		$table   = CatalogSchema::episodes();
 		$work_id = (int) $episode['work_id'];
 		$season  = (int) $episode['season_number'];
-		$number  = (int) $episode['number'];
+		// The exact number, as text: chapter 10.5 cast to an integer is 10,
+		// and "after 10" found 10.5 itself as its own next chapter.
+		$number  = number_format( (float) $episode['number'], 2, '.', '' );
 
 		// Ordering is (season, number), so "after" means a later number in this
 		// season or any episode in a later season.
 		if ( $direction >= 0 ) {
 			$sql = "SELECT * FROM {$table}
 				WHERE work_id = %d AND published = 1
-				  AND (season_number > %d OR (season_number = %d AND number > %d))
+				  AND (season_number > %d OR (season_number = %d AND number > %s))
 				ORDER BY season_number ASC, number ASC LIMIT 1";
 		} else {
 			$sql = "SELECT * FROM {$table}
 				WHERE work_id = %d AND published = 1
-				  AND (season_number < %d OR (season_number = %d AND number < %d))
+				  AND (season_number < %d OR (season_number = %d AND number < %s))
 				ORDER BY season_number DESC, number DESC LIMIT 1";
 		}
 

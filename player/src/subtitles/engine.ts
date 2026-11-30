@@ -15,7 +15,20 @@ export interface SubtitleEngineOptions {
   modernWasmUrl?: string
   /** Family libass falls back to when a script names a font we do not have. */
   fallbackFont?: string
+  /**
+   * The file behind the fallback family. Defaults to JASSUB's bundled
+   * Liberation Sans (`default.woff2`) next to `workerUrl`.
+   *
+   * Needed because JASSUB only adds its own fallback face when no
+   * `defaultFont` is given — and we always give one. Without a real file the
+   * fallback named a font nobody loaded, so a glyph missing from the script's
+   * font (ş, ğ, İ in Gandhi Sans) was simply not drawn.
+   */
+  fallbackFontUrl?: string
 }
+
+/** The family name JASSUB's bundled default.woff2 carries. */
+const BUNDLED_FALLBACK = 'liberation sans'
 
 export interface SubtitleEngineEvents {
   /** Emitted whenever the set of required or missing fonts changes. */
@@ -255,6 +268,26 @@ export class SubtitleEngine {
     }
   }
 
+  /**
+   * The family libass falls back to, made sure to exist in `available`.
+   *
+   * The caller's `fallbackFont` when we actually hold that face; otherwise
+   * Liberation Sans from `fallbackFontUrl` (or the default.woff2 shipped next
+   * to the worker), which covers Turkish.
+   */
+  #fallbackFamily(available: Record<string, Uint8Array | string>): string {
+    const wanted = this.#options.fallbackFont ? fontKey(this.#options.fallbackFont) : ''
+    if (wanted && available[wanted]) return wanted
+
+    if (!available[BUNDLED_FALLBACK]) {
+      const url =
+        this.#options.fallbackFontUrl ??
+        new URL('default.woff2', new URL(this.#options.workerUrl, globalThis.location?.href ?? 'http://localhost/')).href
+      available[BUNDLED_FALLBACK] = url
+    }
+    return BUNDLED_FALLBACK
+  }
+
   async #ensureRenderer(initialScript: string): Promise<void> {
     if (this.#renderer) {
       await this.#ready
@@ -265,6 +298,7 @@ export class SubtitleEngine {
     if (!video || !canvas) throw new Error('attach() must be called before setSource()')
 
     const { available } = this.fonts.libassFonts()
+    const defaultFont = this.#fallbackFamily(available)
     const renderer = new JASSUB({
       video,
       canvas,
@@ -273,7 +307,7 @@ export class SubtitleEngine {
       wasmUrl: this.#options.wasmUrl,
       ...(this.#options.modernWasmUrl ? { modernWasmUrl: this.#options.modernWasmUrl } : {}),
       availableFonts: available,
-      defaultFont: this.#options.fallbackFont ?? 'Sans',
+      defaultFont,
       // Local and remote font querying is off by default: it reaches for faces
       // outside the sources we vetted, and a silently substituted font is
       // harder to notice than a missing one.

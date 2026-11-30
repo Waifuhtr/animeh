@@ -61,6 +61,12 @@
   display: block;
   object-fit: contain;
   background: #000;
+  /* Not quite opaque, on purpose. Android Chrome promotes a fullscreen video
+     to a hardware overlay plane once nothing else is drawn over it (controls
+     hidden), and the overlay lands *under* the transparent subtitle canvas:
+     black picture, visible subtitles. Any opacity below 1 disqualifies the
+     element from overlay promotion. */
+  opacity: 0.99;
 }
 
 /* libass draws here; it must never intercept a tap meant for the video. */
@@ -83,7 +89,8 @@
   flex-direction: column;
   justify-content: space-between;
   opacity: 1;
-  transition: opacity 220ms ease;
+  visibility: visible;
+  transition: opacity 220ms ease, visibility 0s linear 0s;
   /* The scrims keep white glyphs legible over a bright frame without
      dimming the middle of the picture. */
   background:
@@ -94,6 +101,10 @@
 .animeh__controls[data-hidden='true'] {
   opacity: 0;
   pointer-events: none;
+  /* Out of the compositor once faded, not just transparent: a zero-opacity
+     layer still counts as something drawn over the video. */
+  visibility: hidden;
+  transition: opacity 220ms ease, visibility 0s linear 220ms;
 }
 
 .animeh[data-locked='true'] .animeh__controls > *:not(.animeh__lock-layer) {

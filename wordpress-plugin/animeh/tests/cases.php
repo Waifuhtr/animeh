@@ -3313,3 +3313,20 @@ describe( 'CloudflareIp', static function () {
 		ok( \Animeh\Support\CloudflareIp::valid( '203.0.113.9' ) && ! \Animeh\Support\CloudflareIp::valid( '1.2.3' ), 'adres doğrulaması yanlış' );
 	} );
 } );
+
+describe( 'GenreMatch', static function () {
+	it( 'ASCII tür tek iğne, Türkçe tür düz + \\u kaçışlı iki iğne veriyor', static function () {
+		same( array( '"Hentai"' ), \Animeh\Support\GenreMatch::needles( 'Hentai' ), 'ASCII' );
+		same( array( '"Tek kadın"', '"Tek kad' . '\\' . 'u0131n"' ), \Animeh\Support\GenreMatch::needles( 'Tek kadın' ), 'Türkçe' );
+		same( array( '"Sci-Fi/Fantasy"', '"Sci-Fi\/Fantasy"' ), \Animeh\Support\GenreMatch::needles( 'Sci-Fi/Fantasy' ), 'eğik çizgi' );
+	} );
+
+	it( 'kaçışlı iğne wp_json_encode ile yazılmış diziyle eşleşiyor', static function () {
+		$stored  = json_encode( array( 'Çoraplar', 'büyük göğüsler', 'Tek kadın' ) );
+		$needles = \Animeh\Support\GenreMatch::needles( 'Tek kadın' );
+
+		ok( ! str_contains( $stored, $needles[0] ), 'düz biçim kaçışlı dizide bulundu (test varsayımı bozuk)' );
+		ok( str_contains( $stored, $needles[1] ), 'kaçışlı biçim bulunamadı' );
+		ok( str_contains( json_encode( array( 'Tek kadın' ), JSON_UNESCAPED_UNICODE ), $needles[0] ), 'düz biçim kaçışsız dizide bulunamadı' );
+	} );
+} );

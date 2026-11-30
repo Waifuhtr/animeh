@@ -278,9 +278,10 @@ final class CatalogRepository {
 		$genre = trim( (string) ( $args['genre'] ?? '' ) );
 		if ( '' !== $genre ) {
 			// genres is a JSON array of names; the quoted match keeps "Action"
-			// from also matching "Action Adventure".
-			$where[]  = 'genres LIKE %s';
-			$params[] = '%"' . $wpdb->esc_like( $genre ) . '"%';
+			// from also matching "Action Adventure". Both the plain and the
+			// \u-escaped spelling, because wp_json_encode stores "Tek kadın"
+			// as "Tek kad\u0131n" (see GenreMatch).
+			$where[] = $this->genre_clause( $genre, $params );
 		}
 
 		// TV, Movie, OVA, ONA, Special — and on the other shelf Manga, Manhwa,
@@ -389,9 +390,9 @@ final class CatalogRepository {
 		$params = array( (string) ( $work['kind'] ?? CatalogSchema::KIND_ANIME ), $id );
 
 		foreach ( $matched as $genre ) {
-			$likes[]  = 'genres LIKE %s';
-			// Quoted, so "Action" does not also match "Action Adventure".
-			$params[] = '%"' . $wpdb->esc_like( $genre ) . '"%';
+			// Quoted, so "Action" does not also match "Action Adventure";
+			// both spellings, as in works().
+			$likes[] = $this->genre_clause( (string) $genre, $params );
 		}
 
 		$table = CatalogSchema::works();
@@ -651,6 +652,24 @@ final class CatalogRepository {
 			'items' => is_array( $rows ) ? $rows : array(),
 			'total' => $total,
 		);
+	}
+
+	/**
+	 * A WHERE fragment matching one genre in the JSON `genres` column.
+	 *
+	 * @param string            $genre  Genre name.
+	 * @param array<int, mixed> $params Prepared-statement parameters, appended to.
+	 */
+	private function genre_clause( string $genre, array &$params ): string {
+		global $wpdb;
+
+		$parts = array();
+		foreach ( \Animeh\Support\GenreMatch::needles( $genre ) as $needle ) {
+			$parts[]  = 'genres LIKE %s';
+			$params[] = '%' . $wpdb->esc_like( $needle ) . '%';
+		}
+
+		return '(' . implode( ' OR ', $parts ) . ')';
 	}
 
 	/**
@@ -1064,6 +1083,10 @@ final class CatalogRepository {
 		foreach ( $counts as $name => $count ) {
 			$out[] = array(
 				'name'  => (string) $name,
+				// What to send back as `genre=` on /catalog/works. The same
+				// string today; a separate field so a display name can change
+				// later without breaking the filter.
+				'value' => (string) $name,
 				'count' => (int) $count,
 			);
 		}

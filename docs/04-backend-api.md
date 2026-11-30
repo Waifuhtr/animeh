@@ -268,6 +268,14 @@ kullanıyor. Kod `Rest/WebSite.php` (WordPress tarafı) ve saf yardımcılar
   `X-Animeh-Proxy-Key` kayıtlı anahtarın HMAC'iyle eşleşiyorsa giriş/kayıt
   sınırı `CF-Connecting-IP`'ye göre sayılır.
 
+### Tür filtresi ve Türkçe karakterler (0.7.2)
+
+`works.genres` bir JSON dizisi ve `wp_json_encode` ile yazılıyor; varsayılan
+bayraklar ASCII dışı harfleri kaçışlıyor (`"Tek kad\u0131n"`). Tür filtresi
+(`genre=`) ve benzer eserler sorgusu bu yüzden hem düz hem kaçışlı yazımı
+arıyor (`Support/GenreMatch`). `GET /catalog/genres` → `{genres: [{name,
+value, count}]}`; filtreye `value` gönderilir.
+
 ### AnimehTok hata kodları
 
 | Kod | HTTP | Anlam |

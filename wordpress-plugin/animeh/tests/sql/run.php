@@ -724,6 +724,56 @@ step(
 	}
 );
 
+step(
+	'Türkçe tür filtresi \u kaçışlı kayıtla eşleşiyor',
+	static function () use ( $sql ): void {
+		$sql->insert(
+			CatalogSchema::works(),
+			array(
+				'id'        => 104,
+				'kind'      => CatalogSchema::KIND_MANGA,
+				'slug'      => 'manga-tr',
+				'title'     => 'manga-tr',
+				'synonyms'  => '[]',
+				'synopsis'  => '',
+				'genres'    => json_encode( array( 'Hentai', 'Tek kadın', 'Çoraplar' ) ),
+				'published' => 1,
+			)
+		);
+		$sql->insert(
+			CatalogSchema::works(),
+			array(
+				'id'        => 105,
+				'kind'      => CatalogSchema::KIND_MANGA,
+				'slug'      => 'manga-tr-duz',
+				'title'     => 'manga-tr-duz',
+				'synonyms'  => '[]',
+				'synopsis'  => '',
+				'genres'    => json_encode( array( 'Tek kadın' ), JSON_UNESCAPED_UNICODE ),
+				'published' => 1,
+			)
+		);
+
+		$repo  = new \Animeh\Storage\CatalogRepository();
+		$found = $repo->works( array( 'kind' => 'manga', 'genre' => 'Tek kadın' ) );
+		$slugs = array_column( $found['items'], 'slug' );
+		sort( $slugs );
+		same( array( 'manga-tr', 'manga-tr-duz' ), $slugs, 'Tek kadın' );
+		same( 1, $repo->works( array( 'kind' => 'manga', 'genre' => 'Çoraplar' ) )['total'], 'Çoraplar' );
+		same( 0, $repo->works( array( 'kind' => 'manga', 'genre' => 'Tek' ) )['total'], 'kısmi ad eşleşmemeli' );
+
+		$genres = array_column( $repo->genres( 'manga' ), 'value', 'name' );
+		same( 'Tek kadın', $genres['Tek kadın'] ?? null, 'genres value alanı' );
+
+		$similar = array_column( $repo->similar( $repo->work( 104 ), 12 ), 'slug' );
+		if ( ! in_array( 'manga-tr-duz', $similar, true ) ) {
+			throw new RuntimeException( 'benzerler Türkçe türle eşleşmedi: ' . implode( ',', $similar ) );
+		}
+
+		$sql->query( 'DELETE FROM ' . CatalogSchema::works() . ' WHERE id IN (104, 105)' );
+	}
+);
+
 echo "\nAltyazı fontları — eklendiği anda toplanıyor\n";
 
 $GLOBALS['__delta'] = array();

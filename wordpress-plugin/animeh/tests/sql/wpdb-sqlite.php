@@ -217,7 +217,11 @@ class SqliteWpdb {
 	 * layer that starts testing itself instead of the plugin.
 	 */
 	private function translate( string $sql ): string {
-		return str_replace( '`', '"', $sql );
+		$sql = str_replace( '`', '"', $sql );
+
+		// MySQL's LIKE treats a backslash as its escape character by default
+		// (what esc_like relies on); SQLite's has none unless told.
+		return (string) preg_replace( "/\\bLIKE\\s+('(?:[^']|'')*')/i", "LIKE $1 ESCAPE '\\\\'", $sql );
 	}
 
 	private function quote( string $value ): string {

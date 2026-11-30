@@ -55,6 +55,10 @@ tanımlayabilirsin.
 
 == Changelog ==
 
+= 0.7.2 =
+* Düzeltme: Türkçe karakterli türlerle filtreleme hiç sonuç vermiyordu (`/catalog/works?genre=Tek kadın` → 0, oysa tür listesi 17 eser gösteriyordu). Türler `wp_json_encode` ile `"Tek kad\u0131n"` biçiminde saklanıyor, filtre düz yazımı arıyordu. Artık iki yazım da aranıyor (`Support/GenreMatch`); aynı hata "benzer eserler" sorgusunda da düzeltildi. Uygulamadaki tür filtresi de bundan etkileniyordu.
+* `GET /catalog/genres` her öğede `value` alanı da döndürüyor (`{name, value, count}`): `genre=` filtresine gönderilecek değer.
+
 = 0.7.1 =
 * Web sitesi (KuroBox) desteği. Entegrasyonlar'a yeni "Web sitesi" bölümü: site adresi (varsayılan https://kurobox.xyz), CORS izinli köken listesi ve Cloudflare vekil anahtarı.
 * CORS izinli liste: varsayılan `https://kurobox.xyz`, `https://www.kurobox.xyz`, `https://*.kurobox.pages.dev`, `https://kurobox-*.workers.dev`; sitenin kendi adresi hep izinli. Liste boşaltılırsa eski davranış (her `Origin` yansıtılır). `X-Animeh-Client` ve `If-None-Match` istek başlıkları, `ETag` yanıt başlığı CORS'a eklendi.

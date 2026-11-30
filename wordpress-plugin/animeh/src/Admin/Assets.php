@@ -100,7 +100,7 @@ final class Assets {
 				'nonce' => wp_create_nonce( ProxyHandler::NONCE_ACTION ),
 			),
 			'assets'     => array(
-				'worker'     => ANIMEH_PLUGIN_URL . 'assets/jassub/jassub-worker.js',
+				'worker'     => ANIMEH_PLUGIN_URL . 'assets/jassub/jassub-worker.js?ver=' . \Animeh\VERSION,
 				'wasm'       => ANIMEH_PLUGIN_URL . 'assets/jassub/jassub-worker.wasm',
 				'modernWasm' => ANIMEH_PLUGIN_URL . 'assets/jassub/jassub-worker-modern.wasm',
 				'player'     => ANIMEH_PLUGIN_URL . 'assets/player/animeh-player.js',

@@ -175,7 +175,7 @@ final class TestController {
 				'assets'      => array(
 					'player'      => ANIMEH_PLUGIN_URL . 'assets/player/animeh-player.js',
 					'style'       => ANIMEH_PLUGIN_URL . 'assets/player/animeh-player.css',
-					'worker'      => ANIMEH_PLUGIN_URL . 'assets/jassub/jassub-worker.js',
+					'worker'      => ANIMEH_PLUGIN_URL . 'assets/jassub/jassub-worker.js?ver=' . \Animeh\VERSION,
 					'wasm'        => ANIMEH_PLUGIN_URL . 'assets/jassub/jassub-worker.wasm',
 					'modern_wasm' => ANIMEH_PLUGIN_URL . 'assets/jassub/jassub-worker-modern.wasm',
 				),

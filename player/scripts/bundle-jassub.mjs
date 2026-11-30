@@ -8,7 +8,7 @@
  * whatever bundler happens to host it.
  */
 import { build } from 'esbuild'
-import { copyFile, mkdir } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 
@@ -31,6 +31,21 @@ await build({
   loader: { '.wasm': 'file' },
   logLevel: 'warning',
 })
+
+// jassub opens its WebGL2/WebGL1/2D canvas with `desynchronized: true`.
+// Android Chrome promotes such a low-latency canvas to a hardware overlay
+// plane, and on some GPUs (Adreno 610, seen on a real phone) that plane
+// ignores alpha: the subtitle layer becomes a black curtain over the video
+// with only the subtitles visible. Patched here, at bundle time, so updating
+// the package cannot silently bring it back — and loudly, if the minified
+// spelling ever changes.
+const workerFile = join(outDir, 'jassub-worker.js')
+const workerCode = await readFile(workerFile, 'utf8')
+const desync = workerCode.match(/desynchronized:!0/g)?.length ?? 0
+if (desync === 0 && !/desynchronized:!1/.test(workerCode)) {
+  throw new Error('jassub worker: desynchronized option not found; check the patch in bundle-jassub.mjs')
+}
+await writeFile(workerFile, workerCode.replaceAll('desynchronized:!0', 'desynchronized:!1'))
 
 for (const file of ['jassub-worker.wasm', 'jassub-worker-modern.wasm']) {
   await copyFile(join(jassubDist, 'wasm', file), join(outDir, file))

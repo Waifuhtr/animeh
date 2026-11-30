@@ -67,7 +67,16 @@ export function createPlayer(container: HTMLElement, options: CreatePlayerOption
   const canvas = document.createElement('canvas')
   canvas.className = 'animeh__subtitles'
 
-  stage.append(video, canvas)
+  // Android Chrome promotes a fullscreen video to a hardware overlay plane
+  // when nothing with a backdrop-filter covers it — i.e. as soon as the
+  // controls hide — and the overlay ends up under the transparent subtitle
+  // canvas: black picture, visible subtitles. A tiny always-present
+  // backdrop-filter element keeps the video composited normally.
+  const overlayGuard = document.createElement('div')
+  overlayGuard.className = 'animeh__overlay-guard'
+  overlayGuard.setAttribute('aria-hidden', 'true')
+
+  stage.append(video, canvas, overlayGuard)
   root.append(stage)
   container.append(root)
 

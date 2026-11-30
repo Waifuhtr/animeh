@@ -4,6 +4,8 @@ import { icons } from './icons.ts'
 
 const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
 const CONTROLS_HIDE_DELAY_MS = 3200
+/** How long clicks are ignored after a tap reveals the controls. */
+const REVEAL_CLICK_GUARD_MS = 500
 const SEEK_STEP_SEC = 10
 
 type MenuName = 'quality' | 'speed' | 'subtitles' | 'audio' | null
@@ -70,6 +72,8 @@ export class PlayerUI {
   #menu: MenuName = null
   #hideTimer: ReturnType<typeof setTimeout> | null = null
   #controlsHidden = false
+  /** performance.now() until which root clicks are swallowed after a reveal. */
+  #swallowClicksUntil = 0
   #dragging = false
   #snapshot: PlayerSnapshot | null = null
   #debugVisible = false
@@ -252,7 +256,25 @@ export class PlayerUI {
      * on a phone the whole frame is a tap target, and a viewer reaching to
      * bring the controls back should not stop the episode by missing a button.
      */
-    on(this.#root, 'pointermove', () => this.#showControls())
+    // Mouse only: a finger lifting fires pointerleave, which closed the
+    // controls it had just opened 600 ms later; touch has no hover anyway.
+    on(this.#root, 'pointermove', (event) => {
+      if (event.pointerType === 'mouse') this.#showControls()
+    })
+    // The click that follows a revealing tap lands on whatever just appeared
+    // under the finger — usually the big play button — and paused the
+    // episode. For a short moment after a reveal, clicks are swallowed.
+    on(
+      this.#root,
+      'click',
+      (event) => {
+        if (performance.now() < this.#swallowClicksUntil) {
+          event.stopPropagation()
+          event.preventDefault()
+        }
+      },
+      { capture: true },
+    )
     on(this.#root, 'pointerdown', (event) => {
       const target = event.target as HTMLElement
       if (target.closest('.animeh__btn, .animeh__menu, .animeh__action, .animeh__track, .animeh__skip')) {
@@ -262,15 +284,24 @@ export class PlayerUI {
         this.#closeMenu()
         return
       }
-      if (this.#controlsHidden) this.#showControls()
-      else this.#hideControlsNow()
+      if (this.#controlsHidden) {
+        this.#swallowClicksUntil = performance.now() + REVEAL_CLICK_GUARD_MS
+        this.#showControls()
+      } else this.#hideControlsNow()
     })
-    on(this.#root, 'pointerleave', () => this.#scheduleHide(600))
+    on(this.#root, 'pointerleave', (event) => {
+      if (event.pointerType === 'mouse') this.#scheduleHide(600)
+    })
 
     this.#bindScrubber(on)
     this.#bindKeyboard(on)
 
-    on(document, 'fullscreenchange', () => this.render(this.#player.snapshot))
+    on(document, 'fullscreenchange', () => {
+      this.render(this.#player.snapshot)
+      // Entering or leaving fullscreen is an interaction: show the controls
+      // and start the idle countdown from here.
+      this.#showControls()
+    })
   }
 
   #bindScrubber(on: (t: EventTarget, k: never, h: never, o?: AddEventListenerOptions) => void): void {
@@ -452,8 +483,11 @@ export class PlayerUI {
     this.#renderDebug()
 
     // Controls stay put while paused: hiding them mid-pause looks like a bug.
-    if (snapshot.phase === 'playing' && !this.#menu) this.#scheduleHide()
-    else this.#showControls(false)
+    // Snapshots arrive several times a second while playing; restarting the
+    // countdown on each one meant it never ran out and the controls never hid.
+    if (snapshot.phase === 'playing' && !this.#menu) {
+      if (this.#hideTimer === null && !this.#controlsHidden) this.#scheduleHide()
+    } else this.#showControls(false)
   }
 
   #paintProgress(position: number, snapshot: PlayerSnapshot): void {

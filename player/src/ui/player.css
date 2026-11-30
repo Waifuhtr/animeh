@@ -61,12 +61,20 @@
   display: block;
   object-fit: contain;
   background: #000;
-  /* Not quite opaque, on purpose. Android Chrome promotes a fullscreen video
-     to a hardware overlay plane once nothing else is drawn over it (controls
-     hidden), and the overlay lands *under* the transparent subtitle canvas:
-     black picture, visible subtitles. Any opacity below 1 disqualifies the
-     element from overlay promotion. */
-  opacity: 0.99;
+}
+
+/* See index.ts: keeps a backdrop-filter over the video at all times so
+   Android Chrome does not move it to an overlay plane under the subtitles. */
+.animeh__overlay-guard {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 2px;
+  height: 2px;
+  z-index: 2;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(1px);
+  backdrop-filter: blur(1px);
 }
 
 /* libass draws here; it must never intercept a tap meant for the video. */
